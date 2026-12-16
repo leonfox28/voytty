@@ -27,18 +27,18 @@ confidence-threshold = 0.8
 # pinned Iroh instead of allowing them for future dependencies globally.
 exceptions = [
     # Optional upstream noq FIPS provider in the isolated all-features audit.
-    { crate = "aws-lc-fips-sys@0.14.3", allow = ["OpenSSL"] },
+    { crate = "aws-lc-fips-sys@0.14.5", allow = ["OpenSSL"] },
     # Windows named-pipe and known-folder adapters; exact transitive licenses reviewed.
     { crate = "doctest-file@1.1.1", allow = ["0BSD"] },
     { crate = "recvmsg@1.0.0", allow = ["0BSD"] },
     { crate = "option-ext@0.2.0", allow = ["MPL-2.0"] },
     # Pinned arboard's target-specific clipboard support uses the Boost license.
-    { crate = "clipboard-win@5.4.3", allow = ["BSL-1.0"] },
+    { crate = "clipboard-win@5.5.0", allow = ["BSL-1.0"] },
     { crate = "error-code@3.4.0", allow = ["BSL-1.0"] },
     { crate = "async_io_stream@0.3.3", allow = ["Unlicense"] },
     { crate = "pharos@0.5.3", allow = ["Unlicense"] },
-    { crate = "webpki-root-certs@1.0.10", allow = ["CDLA-Permissive-2.0"] },
-    { crate = "webpki-roots@1.0.10", allow = ["CDLA-Permissive-2.0"] },
+    { crate = "webpki-root-certs@1.0.12", allow = ["CDLA-Permissive-2.0"] },
+    { crate = "webpki-roots@1.0.12", allow = ["CDLA-Permissive-2.0"] },
     { crate = "ws_stream_wasm@0.7.5", allow = ["Unlicense"] },
 ]
 
