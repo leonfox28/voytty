@@ -57,8 +57,8 @@ reqwest = { version = "=0.13.4", default-features = false, features = ["rustls-n
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled"] }
 semver = "=1.0.28"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 tar = "=0.4.46"
 tempfile = "=3.27.0"
 rustix = { version = "1.1.6", features = ["event", "pipe", "termios"] }
