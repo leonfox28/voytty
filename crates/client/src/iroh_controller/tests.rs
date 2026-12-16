@@ -2,6 +2,13 @@ use super::*;
 use crate::unary::SessionUnaryClient;
 use voytty_core::{DaemonIncarnation, OperationLease, SessionId};
 
+#[test]
+fn production_pkarr_appends_the_key_without_an_empty_segment() {
+    let mut url = production_pkarr_url();
+    url.path_segments_mut().expect("Pkarr base URL").push("key");
+    assert_eq!(url.as_str(), "https://dns.iroh.link/pkarr/key");
+}
+
 #[derive(Debug)]
 struct FixtureLookup {
     relay: iroh::RelayUrl,

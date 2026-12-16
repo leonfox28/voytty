@@ -68,24 +68,29 @@ mod progress_tests;
 #[cfg(test)]
 mod restart_tests;
 
+/// Base URL for publishing and resolving endpoint records on production n0.
+pub fn production_pkarr_url() -> url::Url {
+    // RelayUrl adds a trailing slash. Pkarr appends the key as a path segment,
+    // so that would produce /pkarr//<key> on both GET and PUT.
+    url::Url::parse(iroh::address_lookup::N0_DNS_PKARR_RELAY_PROD)
+        .expect("pinned n0 production URL")
+}
+
 /// Builds the official n0 profile with an explicit platform DNS adapter.
 /// Publication remains relay-only; authenticated connections can upgrade to direct paths.
 /// The application owns exactly one live endpoint per identity, including shutdown.
 pub fn endpoint_builder(secret: SecretKey, dns: iroh::dns::DnsResolver) -> iroh::endpoint::Builder {
     use iroh::address_lookup::{
-        AddrFilter, DnsAddressLookup, N0_DNS_ENDPOINT_ORIGIN_PROD, N0_DNS_PKARR_RELAY_PROD,
-        PkarrPublisher, PkarrResolver,
+        AddrFilter, DnsAddressLookup, N0_DNS_ENDPOINT_ORIGIN_PROD, PkarrPublisher, PkarrResolver,
     };
-    let relay: iroh::RelayUrl = N0_DNS_PKARR_RELAY_PROD
-        .parse()
-        .expect("pinned n0 production URL");
+    let pkarr = production_pkarr_url();
     Endpoint::builder(presets::Minimal)
         .secret_key(secret)
         .persistent_stateless_reset(true)
         .dns_resolver(dns)
         .relay_mode(RelayMode::Default)
-        .address_lookup(PkarrPublisher::builder(relay.clone().into()))
-        .address_lookup(PkarrResolver::builder(relay.into()))
+        .address_lookup(PkarrPublisher::builder(pkarr.clone()))
+        .address_lookup(PkarrResolver::builder(pkarr))
         .address_lookup(DnsAddressLookup::builder(
             N0_DNS_ENDPOINT_ORIGIN_PROD.to_owned(),
         ))

@@ -6,8 +6,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use iroh::{
     Endpoint, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
     address_lookup::{
-        AddrFilter, DnsAddressLookup, N0_DNS_ENDPOINT_ORIGIN_PROD, N0_DNS_PKARR_RELAY_PROD,
-        PkarrPublisher, PkarrResolver,
+        AddrFilter, DnsAddressLookup, N0_DNS_ENDPOINT_ORIGIN_PROD, PkarrPublisher, PkarrResolver,
     },
     endpoint::{BindOpts, Builder, presets},
 };
@@ -45,9 +44,9 @@ pub struct InfrastructureProfileSummary {
     /// All configured Relay entries.
     pub relays: Vec<RelayProfileSummary>,
     /// Production Pkarr URL used by the publisher.
-    pub pkarr_publisher_url: RelayUrl,
+    pub pkarr_publisher_url: url::Url,
     /// Production Pkarr URL used by the resolver.
-    pub pkarr_resolver_url: RelayUrl,
+    pub pkarr_resolver_url: url::Url,
     /// Production DNS origin used by endpoint lookup.
     pub dns_lookup_origin: String,
     /// Whether direct IP addresses may be published by address lookup services.
@@ -104,7 +103,7 @@ impl fmt::Debug for InfrastructureProfile {
 
 #[derive(Clone, Eq, PartialEq)]
 struct ProductionAddressLookups {
-    pkarr_relay_url: RelayUrl,
+    pkarr_relay_url: url::Url,
     dns_origin: String,
 }
 
@@ -120,20 +119,16 @@ impl fmt::Debug for ProductionAddressLookups {
 
 impl ProductionAddressLookups {
     fn from_iroh_constants() -> Self {
-        let pkarr_relay_url = N0_DNS_PKARR_RELAY_PROD
-            .parse()
-            .expect("Iroh's production Pkarr constant is a valid URL");
-
         Self {
-            pkarr_relay_url,
+            pkarr_relay_url: voytty_client::iroh_controller::production_pkarr_url(),
             dns_origin: N0_DNS_ENDPOINT_ORIGIN_PROD.to_owned(),
         }
     }
 
     fn apply(self, builder: Builder) -> Builder {
         builder
-            .address_lookup(PkarrPublisher::builder(self.pkarr_relay_url.clone().into()))
-            .address_lookup(PkarrResolver::builder(self.pkarr_relay_url.into()))
+            .address_lookup(PkarrPublisher::builder(self.pkarr_relay_url.clone()))
+            .address_lookup(PkarrResolver::builder(self.pkarr_relay_url))
             .address_lookup(DnsAddressLookup::builder(self.dns_origin))
     }
 }
