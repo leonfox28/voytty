@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tracing_subscriber::{Layer, layer::Context, prelude::*};
 
-use super::{Endpoint, presets};
+use super::{Connection, Endpoint, presets};
 use crate::{EndpointAddr, RelayConfig, RelayMode, SecretKey, TransportAddr};
 
 #[derive(Clone, Default)]
@@ -25,6 +25,21 @@ impl<S: tracing::Subscriber> Layer<S> for NatRounds {
 impl NatRounds {
     fn count(&self) -> usize {
         self.0.load(Ordering::SeqCst)
+    }
+
+    async fn wait_for_round_after(&self, before: usize) {
+        while self.count() == before {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    async fn accept_after_initial_round(&self, host: &Endpoint) -> (Connection, usize) {
+        // Start QUIC first. Registering the host then advertises its address
+        // and triggers a separate round that restarts the five-second throttle.
+        let accepting = host.accept().await.unwrap().accept().unwrap();
+        self.wait_for_round_after(0).await;
+        let before_advertisement = self.count();
+        (accepting.await.unwrap(), before_advertisement)
     }
 }
 
@@ -60,29 +75,29 @@ async fn voytty_direct_path_request_reuses_and_throttles_nat_traversal() {
     tokio::time::timeout(Duration::from_secs(5), host.online())
         .await
         .unwrap();
-    let (outgoing, incoming) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(
-            client.connect(
-                EndpointAddr::new(host.id()).with_relay_url(url),
-                b"upgrade-test"
-            ),
-            async { host.accept().await.unwrap().await.unwrap() },
-        )
-    })
-    .await
-    .unwrap();
+    let (outgoing, (incoming, before_advertisement)) =
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                client.connect(
+                    EndpointAddr::new(host.id()).with_relay_url(url),
+                    b"upgrade-test"
+                ),
+                rounds.accept_after_initial_round(&host),
+            )
+        })
+        .await
+        .unwrap();
     let outgoing = outgoing.unwrap();
-    tokio::time::timeout(Duration::from_secs(1), async {
-        while rounds.count() == 0 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        rounds.wait_for_round_after(before_advertisement),
+    )
     .await
-    .expect("initial NAT traversal must have run");
+    .expect("host candidate advertisement must trigger NAT traversal");
     assert!(outgoing.paths().iter().any(|path| path.is_selected()
         && matches!(path.remote_addr(), TransportAddr::Relay(_))));
 
-    // Let the initial five-second throttle expire, far before the 60-second
+    // Let the advertisement's five-second throttle expire, far before the 60-second
     // periodic check. The explicit request must initiate a fresh NAT round.
     tokio::time::sleep(Duration::from_millis(5100)).await;
     let before = rounds.count();
@@ -139,19 +154,10 @@ async fn voytty_direct_path_request_keeps_an_existing_direct_connection() {
     let client = builder().bind().await.unwrap();
     let address = EndpointAddr::new(host.id()).with_ip_addr(host.bound_sockets()[0]);
     let (outgoing, incoming) = tokio::time::timeout(Duration::from_secs(5), async {
-        // Start the QUIC handshake, but let the client's initial NAT round finish
-        // before registering the host connection and advertising its IP address.
         tokio::join!(client.connect(address, b"upgrade-test"), async {
-            let accepting = host.accept().await.unwrap().accept().unwrap();
-            while rounds.count() == 0 {
-                tokio::task::yield_now().await;
-            }
-            let before_advertisement = rounds.count();
-            let incoming = accepting.await.unwrap();
+            let (incoming, before_advertisement) = rounds.accept_after_initial_round(&host).await;
             // The advertisement itself triggers a round, independently of the request.
-            while rounds.count() == before_advertisement {
-                tokio::task::yield_now().await;
-            }
+            rounds.wait_for_round_after(before_advertisement).await;
             incoming
         })
     })
