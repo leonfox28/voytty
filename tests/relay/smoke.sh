@@ -49,7 +49,7 @@ until health=$(curl --fail --silent --show-error \
 done
 
 printf '%s\n' "$health" | grep -Fq '"status":"ok"'
-printf '%s\n' "$health" | grep -Fq '"version":"1.3.0"'
+printf '%s\n' "$health" | grep -Fq '"version":"1.7.0"'
 curl --fail --silent --show-error --output /dev/null \
     "http://127.0.0.1:$relay_port/generate_204"
 

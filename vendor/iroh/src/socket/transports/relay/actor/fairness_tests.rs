@@ -83,6 +83,7 @@ async fn exercise_ready_io(cancelled: bool, fail_after_backlog: bool) {
         relay_datagrams_send: send_rx,
         relay_datagrams_recv: recv_tx,
         connection_opts: RelayConnectionOptions {
+            min_protocol_version: crate::RelayProtocolVersion::OLDEST,
             secret_key: SecretKey::from_bytes(&[0x61; 32]),
             dns_resolver: DnsResolver::new(),
             proxy_url: None,

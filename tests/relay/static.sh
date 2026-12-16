@@ -22,7 +22,7 @@ fail() {
 # shellcheck source=../../deploy/relay/artifact.sh
 . "$artifact_file"
 
-[ "$IROH_VERSION" = "1.3.0" ] || fail "unexpected Iroh version"
+[ "$IROH_VERSION" = "1.7.0" ] || fail "unexpected Iroh version"
 [ "${#IROH_RELAY_SHA256_AMD64}" -eq 64 ] || fail "invalid amd64 checksum"
 [ "${#IROH_RELAY_SHA256_ARM64}" -eq 64 ] || fail "invalid arm64 checksum"
 
@@ -72,14 +72,17 @@ for obsolete_file in \
         || fail "obsolete deployment artifact remains: $obsolete_file"
 done
 
-grep -Fq 'iroh = { version = "=1.3.0"' "$handshake_manifest" \
-    || fail "public handshake probe does not pin Iroh 1.3.0"
+grep -Fq 'iroh = { version = "=1.7.0"' "$handshake_manifest" \
+    || fail "public handshake probe does not pin Iroh 1.7.0"
 grep -Fq 'RelayConfig::new(relay_url.clone(), None)' "$handshake_source" \
     || fail "public handshake probe does not explicitly disable QAD"
 if grep -Fq 'expect_reconnect' "$handshake_source"; then
     fail "obsolete reconnect exercise remains in the public probe"
 fi
-grep -Fq 'RUSTSEC-2024-0436' "$handshake_deny" \
+if grep -Fq 'RUSTSEC-2024-0436' "$handshake_deny"; then
+    fail "obsolete paste advisory exception remains"
+fi
+grep -Fq 'RUSTSEC-2026-0543' "$handshake_deny" \
     || fail "public handshake dependency exception is undocumented"
 
 [ ! -e "$publish_workflow" ] \
@@ -107,7 +110,7 @@ printf '%s\n' "$compose_json" | jq -e '
     .name == "voytty-relay"
     and (.services | keys) == ["relay"]
     and .services.relay.container_name == "voytty-relay"
-    and .services.relay.image == "voytty/iroh-relay:1.3.0"
+    and .services.relay.image == "voytty/iroh-relay:1.7.0"
     and .services.relay.command == null
     and .services.relay.entrypoint == null
     and .services.relay.restart == "unless-stopped"

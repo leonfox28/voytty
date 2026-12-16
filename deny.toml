@@ -6,9 +6,8 @@ no-default-features = false
 version = 2
 yanked = "deny"
 ignore = [
-    { id = "RUSTSEC-2024-0436", reason = "Informational unmaintained notice for transitive paste 1.0.15; no patched paste release exists, and pinned Iroh/Patchbay require it." },
     { id = "RUSTSEC-2026-0542", reason = "Only the vendor all-features graph enables n0-qlog with humantime. Its chrono-related maintenance notice covers every version." },
-    { id = "RUSTSEC-2026-0543", reason = "No maintained chrono version is available. Revisit when Patchbay, the Relay ACME dependency and Windows netwatch/wmi no longer pull it in." },
+    { id = "RUSTSEC-2026-0543", reason = "No maintained chrono version is available. Revisit when Iroh tests and Windows netwatch/wmi no longer pull it in." },
 ]
 
 [licenses]
@@ -37,7 +36,6 @@ exceptions = [
     { crate = "clipboard-win@5.4.3", allow = ["BSL-1.0"] },
     { crate = "error-code@3.4.0", allow = ["BSL-1.0"] },
     { crate = "async_io_stream@0.3.3", allow = ["Unlicense"] },
-    { crate = "attohttpc@0.30.1", allow = ["MPL-2.0"] },
     { crate = "pharos@0.5.3", allow = ["Unlicense"] },
     { crate = "webpki-root-certs@1.0.10", allow = ["CDLA-Permissive-2.0"] },
     { crate = "webpki-roots@1.0.10", allow = ["CDLA-Permissive-2.0"] },

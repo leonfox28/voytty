@@ -128,7 +128,7 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> tracing_subscriber::Layer<
     }
 }
 
-// Pinned iroh-relay 1.3.0 emits these literal messages. Match only this closed
+// Pinned iroh-relay 1.7.0 emits these literal messages. Match only this closed
 // vocabulary inside our anonymous dial span. Never format its address/error
 // fields or forward the message. A dependency upgrade must check these markers.
 struct DialMessage {

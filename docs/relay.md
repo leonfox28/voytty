@@ -7,7 +7,7 @@ by default. This document covers the separately operable, optional self-hosted
 Relay; it is not silently added to that default profile.
 
 voytty does not implement or fork a Relay data plane. Its optional image
-downloads the official Iroh 1.3.0 Linux musl artifact, selects it from
+downloads the official Iroh 1.7.0 Linux musl artifact, selects it from
 BuildKit's `TARGETARCH`, verifies the upstream SHA-256, and copies the binary
 and Alpine CA bundle into a shell-free `scratch` runtime. The process runs as
 numeric UID/GID 65532.
@@ -16,11 +16,11 @@ Canonical upstream metadata lives in `deploy/relay/artifact.sh`:
 
 | Docker architecture | Official target | SHA-256 |
 | --- | --- | --- |
-| `amd64` | `x86_64-unknown-linux-musl` | `677f4c62342a6ba8044459b5fd4302f2b1dcb8402542072e3a4ade5039bc0b9e` |
-| `arm64` | `aarch64-unknown-linux-musl` | `dc4b9d620642026966d498763ec8ba3a6eefde8d39994b2d63e3d15d7af770f8` |
+| `amd64` | `x86_64-unknown-linux-musl` | `5bae9cb4a5cc08a727d2dc8cb1572908daf1311db60daff863b60cb021f53704` |
+| `arm64` | `aarch64-unknown-linux-musl` | `20ce9b66f2f288e6c7ae7debd3db798c9ae0d3a6d2ed3d16d7ef825377062171` |
 
 These values match the official
-[Iroh v1.3.0 release](https://github.com/n0-computer/iroh/releases/tag/v1.3.0).
+[Iroh v1.7.0 release](https://github.com/n0-computer/iroh/releases/tag/v1.7.0).
 The checksum is verified at the artifact-download boundary. Deployment does
 not add another image digest parser; Docker and GHCR already transfer images by
 content address.
@@ -120,7 +120,7 @@ sh tests/relay/public-handshake.sh https://relay.example.com
 
 Also inspect the host once to confirm that only loopback TCP 38451 is published,
 the container is named `voytty-relay`, its configured image is
-`voytty/iroh-relay:1.3.0`, and its log driver is `local`. Stop after
+`voytty/iroh-relay:1.7.0`, and its log driver is `local`. Stop after
 those checks pass; do not restart or switch images merely to repeat the same
 evidence.
 

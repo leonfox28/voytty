@@ -1,11 +1,13 @@
-# Local Iroh 1.3.0 endpoint lifecycle fixes
+# Local Iroh 1.7.0 endpoint lifecycle fixes
 
-This is the crates.io `iroh` 1.3.0 source, with its MIT / Apache-2.0 licenses.
+This is the crates.io `iroh` 1.7.0 source, with its MIT / Apache-2.0 licenses.
 Upstream: <https://github.com/n0-computer/iroh>, revision
-`0072d7d84b233f9e7185eb676f049beaf557ac03` (`iroh/`). Published crate SHA-256:
-`885787b892b5e2507c701f132ecbd45d2bad4bbb75157a19427087c16dadb833`.
+`21eba9a79aacee3542db5ca2e820c8414e36f26f` (`iroh/`). Published crate SHA-256:
+`1a77268a1eee8cc08d4379f5ec1fb141ed801e8d3b002cd2eaa339505dcb0359`.
 The registry installation marker is omitted. The standalone workspace uses the
-same patched NOQ as the product. Android's vendor source inputs cover this crate.
+same patched NOQ as the product. The exact `noq-proto` requirement prevents
+a newer registry version from silently superseding the local patch during a
+Cargo update. Android's vendor source inputs cover this crate.
 
 The CI owner `just ci-iroh` runs the complete upstream library test suite with
 the patched transport features, including the three real TLS relay regressions.
@@ -226,7 +228,7 @@ still bounds both attempts, and backoff, datagram expiry and QUIC timers are
 unchanged. Each attempt has its own `relay_dial` span for diagnostics.
 
 A losing attempt that already authenticated briefly registers the same endpoint
-ID. The pinned iroh-relay 1.3.0 server keeps the newer connection active, demotes
+ID. The pinned iroh-relay 1.7.0 server keeps the newer connection active, demotes
 the older one, and promotes it back with a `Healthy` notice when the newer one
 disconnects; the client only logs relay health notices.
 
@@ -281,7 +283,7 @@ arbitrary dependency message is forwarded. A successful flush is not proof of
 peer delivery. Monotonic timings are local to a process, not synchronized clocks.
 
 An anonymous `relay_dial` span also lets the application's diagnostics adapter
-map six exact literal markers from pinned iroh-relay 1.3.0 to TCP, TLS, upgrade
+map six exact literal markers from pinned iroh-relay 1.7.0 to TCP, TLS, upgrade
 and authentication phases. It ignores all accompanying fields and unknown
 messages, and bounds matching storage. Upgrades must verify those source markers
 or replace them with a typed upstream observer. Tests cover dynamic enable/disable,

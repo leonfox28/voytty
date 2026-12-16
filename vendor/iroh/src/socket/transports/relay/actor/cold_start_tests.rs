@@ -21,6 +21,7 @@ async fn voytty_cold_relay_keeps_recent_datagram_across_cleanup_tick() {
         relay_datagrams_send: send_rx,
         relay_datagrams_recv: recv_tx,
         connection_opts: RelayConnectionOptions {
+            min_protocol_version: crate::RelayProtocolVersion::OLDEST,
             secret_key: SecretKey::from_bytes(&[0x39; 32]),
             dns_resolver: DnsResolver::new(),
             proxy_url: None,

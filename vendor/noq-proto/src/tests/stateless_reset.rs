@@ -227,7 +227,8 @@ fn voytty_reset_after_network_change_rotates_cids() {
         let queued = route_reset(&mut pair, Client, network, old_packet.clone())
             .expect("token is active before rotation");
         let now = pair.time;
-        pair.conn_mut(Client).handle_network_change(Some(&Recoverable), now);
+        pair.conn_mut(Client)
+            .handle_network_change(Some(&Recoverable), now);
         pair.handle_event(Client, queued);
         assert!(!pair.is_closed(Client));
         pair.drive();

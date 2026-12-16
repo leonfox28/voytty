@@ -2,10 +2,10 @@
 # Canonical metadata and verification helpers for the upstream relay artifact.
 # This file is sourced by the Docker build and the host-side regression tests.
 
-IROH_VERSION="1.3.0"
+IROH_VERSION="1.7.0"
 IROH_RELEASE_ROOT="https://github.com/n0-computer/iroh/releases/download"
-IROH_RELAY_SHA256_AMD64="677f4c62342a6ba8044459b5fd4302f2b1dcb8402542072e3a4ade5039bc0b9e"
-IROH_RELAY_SHA256_ARM64="dc4b9d620642026966d498763ec8ba3a6eefde8d39994b2d63e3d15d7af770f8"
+IROH_RELAY_SHA256_AMD64="5bae9cb4a5cc08a727d2dc8cb1572908daf1311db60daff863b60cb021f53704"
+IROH_RELAY_SHA256_ARM64="20ce9b66f2f288e6c7ae7debd3db798c9ae0d3a6d2ed3d16d7ef825377062171"
 
 iroh_relay_resolve() {
     case "${1-}" in

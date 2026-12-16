@@ -1,6 +1,6 @@
 # Relay bundle
 
-This directory packages the unmodified official `iroh-relay` 1.3.0 binary and
+This directory packages the unmodified official `iroh-relay` 1.7.0 binary and
 contains the one supported deployment shape.
 
 - `artifact.sh` owns the upstream version, architecture mapping, download URLs,

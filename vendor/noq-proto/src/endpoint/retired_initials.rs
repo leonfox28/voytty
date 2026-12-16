@@ -1,6 +1,6 @@
-use std::collections::{HashMap, VecDeque};
+use alloc::collections::VecDeque;
 
-use crate::{Duration, SystemTime, shared::ConnectionId};
+use crate::{Duration, HashMap, SystemTime, shared::ConnectionId};
 
 // Covers delayed duplicate paths without keeping connections, timers, or
 // cryptographic state alive. This is a bounded duplicate filter, not replay

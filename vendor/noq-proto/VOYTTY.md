@@ -1,10 +1,10 @@
-# Local NOQ 1.3.0 corrections
+# Local NOQ 1.7.0 corrections
 
-This is the crates.io `noq-proto` 1.3.0 source, licensed under the included
+This is the crates.io `noq-proto` 1.7.0 source, licensed under the included
 MIT / Apache-2.0 licenses. Upstream repository: <https://github.com/n0-computer/noq>.
-Upstream revision: `c1f411562e6078852749b8bcf1190523096a107f` (`noq-proto/`).
+Upstream revision: `192aa482b8f4cdbf39f97b757cebb6b4a787f023` (`noq-proto/`).
 Published crate SHA-256:
-`7c1e5b6fe668491eca022f745a0a9402585626c73a7b839b3424ace15d6a9c8f`.
+`554fa94a7dd9ef63d7b2dbf7d851466945d4ee6a0f76f512dba1f3a406d2a872`.
 
 The root Cargo patch selects this source for every target, including Android.
 The standalone workspace preserves the upstream test dependencies and lockfile.
@@ -46,13 +46,14 @@ despite a negotiated 30-second timeout. Connection idle now uses the maximum
 PTO of paths that have not been abandoned. Abandonment recomputes that deadline
 from the last eligible receive/send, so local path management never restarts
 the idle clock. Key-discard, path-draining and connection-close timers continue
-to account for all retained paths. Negotiated timeouts and the three-PTO minimum
-for usable paths are unchanged.
+to account for all retained paths. NOQ 1.7.0 caps the three-PTO extension at 60 seconds.
+This cap applies to usable paths and does not shorten a negotiated timeout.
 
 `voytty_abandoned_slow_path_does_not_extend_connection_idle` checks immediate
 abandonment, abandonment 20 seconds into an outage, and a slow path that remains
-open. The first two close at 30 seconds; the last still closes at 127.6 seconds.
-The isolated candidate passes all 429 unit tests. Evidence is in
+open. The first two close at exactly 30 seconds. The open slow path closes at the
+60-second cap, down from 127.6 seconds in 1.3.0. The original isolated
+candidate passed all 429 unit tests. Evidence is in
 `target/verification/multi-device/checks/noq-abandoned-idle-repro/`. This proves
 the library defect; it does not establish the path RTTs in a previous device run.
 
