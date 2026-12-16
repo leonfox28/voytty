@@ -41,8 +41,8 @@ harness = false
 workspace = true
 
 [target.'cfg(windows)'.dependencies]
-interprocess = { version = "=2.4.7", features = ["tokio"] }
+interprocess = { version = "=2.4.11", features = ["tokio"] }
 widestring = "=1.2.1"
-win-custody = "=0.1.1"
+win-custody = "=0.1.6"
 winsafe = { version = "=0.0.29", features = ["advapi"] }
-dirs = "=6.0.0"
+dirs = "=7.0.0"

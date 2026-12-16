@@ -90,7 +90,7 @@ fn fetcher() -> HttpReleaseFetcher {
 }
 
 fn fetcher_with_idle_timeout(idle_timeout: Duration) -> HttpReleaseFetcher {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_tls_provider();
     let policy = DownloadPolicy {
         metadata_budget: Duration::from_millis(500),
         archive_budget: Duration::from_secs(2),

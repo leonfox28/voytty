@@ -255,9 +255,16 @@ enum FetchFailure {
     Permanent,
 }
 
+// Use the same TLS provider for release downloads and the transport.
+fn install_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = std::sync::Arc::unwrap_or_clone(iroh::tls::default_provider()).install_default();
+    }
+}
+
 impl HttpReleaseFetcher {
     fn new() -> Result<Self, DistributionError> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        install_tls_provider();
         let policy = DownloadPolicy::default();
         let client = reqwest::Client::builder()
             .connect_timeout(HTTP_CONNECT_TIMEOUT)

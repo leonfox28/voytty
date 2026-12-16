@@ -1,6 +1,5 @@
 use std::fs::File;
 use std::io::Read;
-use std::os::fd::AsRawFd;
 use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -3771,8 +3770,7 @@ fn terminal_guard_restores_only_owned_appearance_subscription() {
         let mut guard = TerminalGuard::enter(&pty.slave, &pty.slave).expect("enter guard");
         guard.appearance_owned.store(owned, Ordering::Release);
         guard.restore().expect("restore guard");
-        fcntl(pty.master.as_raw_fd(), FcntlArg::F_SETFL(OFlag::O_NONBLOCK))
-            .expect("nonblocking capture");
+        fcntl(&pty.master, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).expect("nonblocking capture");
         let mut bytes = Vec::new();
         let mut buffer = [0; 4096];
         loop {
@@ -3909,9 +3907,8 @@ enum GuardPath {
 #[test]
 fn stdin_pump_wakes_and_joins_without_changing_stdin_status_flags() {
     let pty = openpty(None, None).expect("open PTY");
-    let original = OFlag::from_bits_truncate(
-        fcntl(pty.slave.as_raw_fd(), FcntlArg::F_GETFL).expect("original flags"),
-    );
+    let original =
+        OFlag::from_bits_truncate(fcntl(&pty.slave, FcntlArg::F_GETFL).expect("original flags"));
     let mut pump = StdinPump::start(&pty.slave, InputEpoch::new()).expect("stdin pump");
     assert_descriptor_cloexec(&pump._cancellation_read_guard);
     assert_descriptor_cloexec(
@@ -3919,14 +3916,12 @@ fn stdin_pump_wakes_and_joins_without_changing_stdin_status_flags() {
             .as_ref()
             .expect("cancellation writer"),
     );
-    let while_running = OFlag::from_bits_truncate(
-        fcntl(pty.slave.as_raw_fd(), FcntlArg::F_GETFL).expect("running flags"),
-    );
+    let while_running =
+        OFlag::from_bits_truncate(fcntl(&pty.slave, FcntlArg::F_GETFL).expect("running flags"));
     assert_eq!(while_running, original);
     pump.shutdown().expect("pump shutdown");
-    let after_join = OFlag::from_bits_truncate(
-        fcntl(pty.slave.as_raw_fd(), FcntlArg::F_GETFL).expect("joined flags"),
-    );
+    let after_join =
+        OFlag::from_bits_truncate(fcntl(&pty.slave, FcntlArg::F_GETFL).expect("joined flags"));
     assert_eq!(after_join, original);
 }
 

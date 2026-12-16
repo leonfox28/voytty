@@ -1249,7 +1249,7 @@ fn runtime_fallback(home: &Path, uid: u32) -> PathBuf {
 fn validate_runtime_base(path: &Path, uid: u32) -> bool {
     #[cfg(unix)]
     {
-        use nix::fcntl::AtFlags;
+        use nix::fcntl::{AT_FDCWD, AtFlags};
         use nix::unistd::{AccessFlags, faccessat};
         use std::os::unix::fs::MetadataExt;
         path.is_absolute()
@@ -1260,7 +1260,7 @@ fn validate_runtime_base(path: &Path, uid: u32) -> bool {
                     && metadata.mode() & 0o077 == 0
             })
             && faccessat(
-                None,
+                AT_FDCWD,
                 path,
                 AccessFlags::W_OK | AccessFlags::X_OK,
                 AtFlags::AT_EACCESS,

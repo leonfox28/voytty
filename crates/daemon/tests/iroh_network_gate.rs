@@ -314,13 +314,13 @@ async fn run_case(case: GateCase, relays: &[ResolvedRelay]) -> Result<CaseOutcom
 
     let nat_a = lab
         .add_router("nat-a")
-        .nat(Nat::Home)
+        .nat(Nat::Moderate)
         .build()
         .await
         .context("build Home NAT A")?;
     let nat_b = lab
         .add_router("nat-b")
-        .nat(Nat::Home)
+        .nat(Nat::Moderate)
         .build()
         .await
         .context("build Home NAT B")?;

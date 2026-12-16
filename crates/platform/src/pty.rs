@@ -896,10 +896,10 @@ fn validate_effective_access(
     kind: PtyPathKind,
     executable: bool,
 ) -> Result<(), PtyError> {
-    use nix::fcntl::AtFlags;
+    use nix::fcntl::{AT_FDCWD, AtFlags};
     use nix::unistd::{AccessFlags, faccessat};
 
-    faccessat(None, path, AccessFlags::X_OK, AtFlags::AT_EACCESS).map_err(|_| {
+    faccessat(AT_FDCWD, path, AccessFlags::X_OK, AtFlags::AT_EACCESS).map_err(|_| {
         invalid_path(
             kind,
             path,
