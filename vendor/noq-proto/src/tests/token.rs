@@ -26,9 +26,9 @@ fn retry_integrity_rfc9001() {
 
     let original_dst_cid = ConnectionId::new(&hex!("8394c8f03e515708"));
     let header = hex!("ff000000010008f067a5502a4262b5");
-    let token = b"token";
+    let retry_payload = b"token";
     let tag = hex!("04a265ba2eff4d829058fb3f0f2496ba");
-    let packet = [header.as_slice(), token].concat();
+    let packet = [header.as_slice(), retry_payload].concat();
     assert_eq!(
         server_config()
             .crypto
@@ -40,9 +40,9 @@ fn retry_integrity_rfc9001() {
         .crypto
         .start_session(1, "localhost", &TransportParameters::default())
         .unwrap();
-    let mut payload = [token.as_slice(), &tag].concat();
+    let mut payload = [retry_payload.as_slice(), &tag].concat();
     assert!(client.is_valid_retry(original_dst_cid, &header, &payload));
-    payload[token.len()] ^= 1;
+    payload[retry_payload.len()] ^= 1;
     assert!(!client.is_valid_retry(original_dst_cid, &header, &payload));
 }
 

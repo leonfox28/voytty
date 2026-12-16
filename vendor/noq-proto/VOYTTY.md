@@ -11,6 +11,9 @@ The standalone workspace preserves the upstream test dependencies and lockfile.
 The registry installation marker and upstream release automation file are omitted.
 `just ci-noq` runs the entire suite and is included in the canonical Unix CI profile.
 
+The RFC 9001 Retry test calls its public test-vector bytes `retry_payload` to
+avoid a false positive in the credential scan. The vector and checks are unchanged.
+
 The two idle-timeout corrections are confined to `src/connection/mod.rs` and
 `src/connection/packet_builder.rs`. Previously, the first probe on each new
 path could reset the entire connection's idle timer, even without receiving

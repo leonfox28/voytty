@@ -16,6 +16,10 @@ interfaces. The standalone lockfile is checked by `just ci-dependencies`.
 The postcard metrics round-trip uses its std feature without the optional
 heapless default, which would otherwise pull in unmaintained atomic-polyfill.
 
+The concurrent lookup regression waits for the stalled lookup to start and
+uses wall time for the real UDP exchange. Paused time could expire the original
+one-second deadline while the kernel was delivering the response.
+
 ## Explicit direct-path upgrade
 
 `Endpoint::request_direct_path` lets an application ask an existing relayed peer
