@@ -335,20 +335,31 @@ mod tests {
         };
         let serialized = toml::to_string(&raw).expect("configuration serializes");
         let validated = raw.clone().validate().expect("sentinel Relay validates");
-        let canonical_relay = "https://config_relay_sentinel_b952.example.test/private";
+        // Iroh treats the Relay path as a directory when joining its endpoints.
+        let canonical_relay = "https://config_relay_sentinel_b952.example.test/private/";
 
         let rendered = format!("{raw:?} {validated:?}");
         assert!(!rendered.contains(relay_sentinel));
-        assert!(!rendered.contains(canonical_relay));
+        assert!(!rendered.contains(canonical_relay.trim_end_matches('/')));
         assert!(rendered.contains("[REDACTED]"));
         assert!(rendered.contains("config-debug-host"));
         assert!(serialized.contains(relay_sentinel));
+        assert_eq!(
+            toml::from_str::<ConfigV1>(&serialized).expect("round trip"),
+            raw
+        );
         assert_eq!(
             validated
                 .infrastructure
                 .relay_url()
                 .map(ToString::to_string),
             Some(canonical_relay.to_owned())
+        );
+        assert_eq!(
+            ConfigV1::from_validated(&validated)
+                .validate()
+                .expect("canonical Relay validates"),
+            validated
         );
 
         let invalid_sentinel = "https://CONFIG_INVALID_RELAY_SENTINEL_843d .example.test";

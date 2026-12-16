@@ -265,6 +265,7 @@ mod tests {
         let dns_origin = summary.dns_lookup_origin.clone();
 
         let rendered = format!("{profile:?} {summary:?}");
+        assert!(!rendered.contains(configured_relay.trim_end_matches('/')));
         for route in [&configured_relay, &pkarr_relay, &dns_origin] {
             assert!(!rendered.contains(route));
         }
@@ -274,7 +275,7 @@ mod tests {
         assert!(rendered.contains("publishes_direct_addresses: false"));
         assert_eq!(
             configured_relay,
-            "https://transport_relay_sentinel_61f8.example.test/private"
+            "https://transport_relay_sentinel_61f8.example.test/private/"
         );
         assert_eq!(summary, profile.summary());
     }
