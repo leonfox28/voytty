@@ -581,6 +581,8 @@ impl IrohController {
                     self.inner.limits.max_pair_hello_frame_bytes, deadline).await?;
                 record_connection_stage(&operation, ConnectionStage::ProtocolAndAccessReady);
                 let normal = NormalConnection { diagnostic: operation, capabilities: welcome.capabilities(), connection: guard.0.take().expect("validated connection remains present"), generation: welcome.accepted_authorization_generation(), verified_relay: relay };
+                // One watcher per accepted Welcome, shared by every stream.
+                tokio::spawn(crate::connection_health::watch(normal.connection.weak_handle()));
                 *slot = Some(normal.clone());
                 Ok(normal)
             }) => result?,

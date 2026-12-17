@@ -1,10 +1,50 @@
-# Connection recovery with crates.io Iroh
+# Connection recovery with crates.io Iroh and NOQ
 
-The desktop and mobile workspaces resolve the same exact registry release of
-Iroh. Each workspace applies the independent [NOQ patch](../vendor/noq-proto/VOYTTY.md).
-The standalone [Iroh fork](../vendor/iroh/VOYTTY.md) remains available for
-comparison during migration. Its tests describe the old implementation.
-Use workspace tests to judge the product.
+Desktop and mobile resolve the same registry versions of Iroh, NOQ and
+noq-proto. The standalone [Iroh](../vendor/iroh/VOYTTY.md) and
+[NOQ](../vendor/noq-proto/VOYTTY.md) suites retain the old implementations
+for [comparison](verification/noq-1.7.0-comparison.md) during migration.
+
+## An established connection stops responding
+
+The mobile controller starts one [watcher](../crates/client/src/connection_health.rs)
+after Welcome. Each daemon connection actor polls the same watcher. A weak
+handle ties it to the exact transport. Closing a connection ends its watcher.
+Pairing and speculative dials retain their own deadlines.
+
+Once per second, the watcher samples ACK and PATH_ACK totals. A new
+acknowledgement restarts observation. A gap of more than five seconds between
+samples also restarts it so that suspended timers cannot force a disconnect
+on wake. Local path probes and received keep-alives cannot confirm the uplink.
+
+After 15 and 22 seconds without confirmation the watcher tries to send a
+three-byte `VT1` QUIC DATAGRAM. Normal connections reserve datagrams for
+these probes. [QUIC acknowledges receipt](https://www.rfc-editor.org/rfc/rfc9221.html#section-5.2)
+even when the peer application ignores them. The watcher discards at most two
+buffered datagrams per sample. Probe traffic never opens a stream, sends
+terminal input or establishes the outcome of an operation.
+
+After eight more seconds, the watcher rechecks for acknowledgements and
+closes the connection only if both probes were transmitted or no packets
+arrived throughout observation. This also covers a completely silent transport
+with no usable route. If datagrams are unavailable and inbound packets keep
+arriving, the watcher defers to normal transport and request handling.
+The existing terminal reconnect logic resumes the same session and view
+when available. Input at the loss boundary may be lost and is never replayed.
+
+## Delayed handshake copies
+
+The daemon normally admits concurrent handshakes immediately. When at most
+a quarter of the shared pre-authentication permits remain, it sends
+[QUIC Retry](https://www.rfc-editor.org/rfc/rfc9000.html#section-8.1.2)
+to an unvalidated address before acquiring a permit. Validated connections
+still need the normal permits, TLS, protocol and authorization checks.
+
+This bounds the impact of delayed copies without identifying retired Initial
+packets. Under light load a copy can still occupy one slot until timeout.
+Stock NOQ can also ignore an active-path reset or accept a stale reset. A
+missed reset falls back to liveness checks. A spurious closure can still
+interrupt service and require a fresh authenticated connection.
 
 ## A device restarts or changes relay
 

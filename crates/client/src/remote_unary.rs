@@ -568,8 +568,7 @@ impl RequestAcknowledgement {
 const MIN_ACKNOWLEDGEMENT_WINDOW: Duration = Duration::from_secs(1);
 
 fn acknowledgements(connection: &iroh::endpoint::Connection) -> u64 {
-    let frames = connection.stats().frame_rx;
-    frames.acks + frames.path_acks
+    crate::connection_health::acknowledgements(&connection.stats())
 }
 
 /// Reads like [`read_exact_response`]. With an acknowledgement sample, a

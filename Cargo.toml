@@ -14,9 +14,6 @@ resolver = "3"
 exclude = ["vendor/noq-proto", "vendor/iroh", "vendor/portable-pty"]
 
 [patch.crates-io]
-# Correct multipath idle expiry and active-path stateless reset handling.
-# Provenance, focused regression and removal condition: vendor/noq-proto/VOYTTY.md.
-noq-proto = { path = "vendor/noq-proto" }
 # Hosted ConPTY sessions do not inherit the frontend's cursor or initialization.
 # Provenance and shutdown regression: vendor/portable-pty/VOYTTY.md.
 portable-pty = { path = "vendor/portable-pty" }

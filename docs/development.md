@@ -148,9 +148,9 @@ glibc/macOS packaging floors.
 | Release tools, installers, native build inputs | Rust and five native packaging/floor checks |
 | Cargo/toolchain, vendor, CI, unknown inputs or unavailable diff history | All owners |
 
-The product uses crates.io Iroh and the local NOQ patch. The standalone Iroh
-comparison suite and the NOQ tests run for broad dependency/vendor changes
-and explicit full validation. See [connection recovery](iroh-recovery.md). They are not repeated for unrelated workspace edits. All assertions
+The product uses crates.io Iroh and NOQ. The standalone Iroh and NOQ
+comparison suites run for broad dependency/vendor changes and explicit full
+validation. See [connection recovery](iroh-recovery.md). They are not repeated for unrelated workspace edits. All assertions
 and existing suites remain enabled whenever their owner is selected. Native jobs
 also smoke-test the debug CLI with the state-free `--help` and `--version` flags;
 the release-mode CLI smoke remains part of native packaging checks.

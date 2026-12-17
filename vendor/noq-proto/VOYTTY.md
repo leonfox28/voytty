@@ -6,7 +6,9 @@ Upstream revision: `192aa482b8f4cdbf39f97b757cebb6b4a787f023` (`noq-proto/`).
 Published crate SHA-256:
 `554fa94a7dd9ef63d7b2dbf7d851466945d4ee6a0f76f512dba1f3a406d2a872`.
 
-The root Cargo patch selects this source for every target, including Android.
+This is a standalone comparison suite for the original transport fixes.
+Desktop and mobile use the registry release. The standalone Iroh comparison
+workspace still selects this source. See [connection recovery](../../docs/iroh-recovery.md).
 The standalone workspace preserves the upstream test dependencies and lockfile.
 The registry installation marker and upstream release automation file are omitted.
 `just ci-noq` runs the entire suite and is included in the canonical Unix CI profile.

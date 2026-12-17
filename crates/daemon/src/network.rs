@@ -763,8 +763,7 @@ impl NetworkStartup {
                     let Some(incoming) = incoming else {
                         break BoundExit::Closed;
                     };
-                    let Ok(outer) = limits.outer.clone().try_acquire_owned() else {
-                        incoming.refuse();
+                    let Some((incoming, outer)) = limits.admit_incoming(incoming) else {
                         continue;
                     };
                     let broker = self.broker.clone();
@@ -877,6 +876,7 @@ impl Drop for NetworkSupervisor {
 #[derive(Clone)]
 struct PreAuthLimits {
     outer: Arc<Semaphore>,
+    retry_threshold: usize,
     normal: Arc<Semaphore>,
     normal_per_peer: Arc<PeerPermitMap>,
     pairing: PairHandshakeAdmission,
@@ -886,10 +886,32 @@ impl PreAuthLimits {
     fn new(limits: TransportLimits, pairing: PairHandshakeAdmission) -> Self {
         Self {
             outer: pairing.outer(),
+            retry_threshold: (limits.max_unauthenticated_connections
+                + limits.max_pairing_handshakes)
+                .div_ceil(4),
             normal: Arc::new(Semaphore::new(limits.max_unauthenticated_connections)),
             normal_per_peer: Arc::new(PeerPermitMap::new(limits.max_unauthenticated_per_endpoint)),
             pairing,
         }
+    }
+
+    fn admit_incoming(&self, incoming: Incoming) -> Option<(Incoming, OwnedSemaphorePermit)> {
+        // A delayed Initial can arrive again over a different route. Reserve
+        // the final quarter of the shared pool for clients that can respond
+        // to Retry. An address check never grants identity or service access.
+        if self.outer.available_permits() <= self.retry_threshold
+            && !incoming.remote_addr_validated()
+        {
+            if let Err(error) = incoming.retry() {
+                error.into_incoming().refuse();
+            }
+            return None;
+        }
+        let Ok(permit) = self.outer.clone().try_acquire_owned() else {
+            incoming.refuse();
+            return None;
+        };
+        Some((incoming, permit))
     }
 }
 
@@ -1529,6 +1551,60 @@ mod tests {
         assert!(owner.try_acquire(remote).is_none());
         drop(permit);
         assert!(owner.try_acquire(remote).is_some());
+    }
+
+    #[tokio::test]
+    async fn pre_auth_retry_only_under_pressure_and_before_allocating_a_slot() {
+        for (alpn, occupied) in [(VOYTTY_ALPN, 0), (VOYTTY_ALPN, 2), (VOYTTY_PAIR_ALPN, 2)] {
+            let limits = pre_auth(compact_limits());
+            let _busy = limits
+                .outer
+                .try_acquire_many(occupied)
+                .expect("existing handshakes");
+            let network = iroh::test_utils::test_transport::TestNetwork::new();
+            let builder = |key: SecretKey| {
+                Endpoint::builder(iroh::endpoint::presets::Minimal)
+                    .clear_ip_transports()
+                    .clear_relay_transports()
+                    .add_custom_transport(
+                        network.create_transport(key.public()).expect("transport"),
+                    )
+                    .address_lookup(network.address_lookup())
+                    .secret_key(key)
+            };
+            let host = builder(SecretKey::generate())
+                .alpns(vec![alpn.to_vec()])
+                .bind()
+                .await
+                .expect("host");
+            let client = builder(SecretKey::generate()).bind().await.expect("client");
+            let available = limits.outer.available_permits();
+            let accept = async {
+                let mut incoming = host.accept().await.expect("unvalidated Initial");
+                assert!(!incoming.remote_addr_validated());
+                if occupied != 0 {
+                    assert!(limits.admit_incoming(incoming).is_none());
+                    assert_eq!(limits.outer.available_permits(), available);
+                    incoming = host.accept().await.expect("response to Retry");
+                    assert!(incoming.remote_addr_validated());
+                }
+                let (incoming, permit) = limits.admit_incoming(incoming).expect("admit once");
+                assert_eq!(limits.outer.available_permits(), available - 1);
+                let connection = incoming.await.expect("authenticated TLS");
+                drop(permit);
+                connection
+            };
+            let (outbound, inbound) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(client.connect(host.id(), alpn), accept)
+            })
+            .await
+            .expect("complete within handshake budget");
+            assert_eq!(outbound.expect("connected").remote_id(), host.id());
+            assert_eq!(inbound.remote_id(), client.id());
+            assert_eq!(inbound.alpn(), alpn);
+            assert_eq!(limits.outer.available_permits(), available);
+            tokio::join!(client.close(), host.close());
+        }
     }
 
     #[tokio::test]

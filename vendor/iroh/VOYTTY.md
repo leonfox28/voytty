@@ -4,10 +4,9 @@ This is the crates.io `iroh` 1.7.0 source, with its MIT / Apache-2.0 licenses.
 Upstream: <https://github.com/n0-computer/iroh>, revision
 `21eba9a79aacee3542db5ca2e820c8414e36f26f` (`iroh/`). Published crate SHA-256:
 `1a77268a1eee8cc08d4379f5ec1fb141ed801e8d3b002cd2eaa339505dcb0359`.
-The registry installation marker is omitted. The standalone workspace uses the
-same patched NOQ as the product. The exact `noq-proto` requirement prevents
-a newer registry version from silently superseding the local patch during a
-Cargo update. Android's vendor source inputs cover this crate.
+The registry installation marker is omitted. Only this standalone comparison
+workspace uses the adjacent NOQ patch. The desktop and mobile workspaces use
+crates.io Iroh and NOQ. See [connection recovery](../../docs/iroh-recovery.md).
 
 The CI owner `just ci-iroh` runs the complete upstream library test suite with
 the patched transport features, including the three real TLS relay regressions.

@@ -30,6 +30,7 @@ pub mod unary;
 
 pub mod remote_unary;
 
+pub mod connection_health;
 pub mod handshake;
 
 pub mod route;

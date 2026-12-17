@@ -1822,6 +1822,8 @@ impl ConnectionBroker {
             .get()
             .map(|()| maintenance::Handover::new(&candidate.connection));
         self.observe_current_path(&candidate);
+        let health = voytty_client::connection_health::watch(candidate.connection.weak_handle());
+        tokio::pin!(health);
 
         loop {
             tokio::select! {
@@ -1837,7 +1839,7 @@ impl ConnectionBroker {
                         break;
                     }
                 }
-                _ = candidate.connection.closed() => break,
+                () = &mut health => break,
                 joined = handlers.join_next(), if !handlers.is_empty() => {
                     let _ = joined;
                 }

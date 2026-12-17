@@ -10,9 +10,8 @@ The app repository owns `apps/`, the `crates/mobile` (`voytty-mobile`) shared
 UniFFI bridge, bindgen, mobile build scripts, UI/unit tests, mobile acceptance
 runners and the askama parser backport. It imports this repository as `core/`,
 pinned to an exact Git commit. Shared code is not copied. The app workspace must
-use the same exact crates.io Iroh release as core. It must apply the local
-`noq-proto` patch itself because Cargo does not inherit patches from a dependency
-workspace. See [connection recovery](iroh-recovery.md) for rollout checks.
+resolve the same crates.io versions of Iroh, NOQ and noq-proto as core.
+The app policy checks both lockfiles and rejects local transport patches. See [connection recovery](iroh-recovery.md) for rollout checks.
 
 For shared-input changes and explicit full validation, public CI compiles `voytty-client` for Android, iOS devices and iOS
 simulators. Full validation retains all desktop, dependency, Relay and exact-SHA native
