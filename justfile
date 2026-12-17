@@ -45,7 +45,6 @@ ci-policy:
     sh tests/workspace-version.sh
     sh tests/terminal-dependency-policy.sh
     cargo +1.98.0 fmt --all -- --check
-    cargo +1.98.0 fmt --manifest-path vendor/iroh/Cargo.toml -- --check
     cargo +1.98.0 fmt --manifest-path tests/relay/handshake-probe/Cargo.toml -- --check
     sh tests/secret-scan.sh
     sh tests/secret-scan-fixture.sh
@@ -67,14 +66,13 @@ installer-check:
     PYTHONDONTWRITEBYTECODE=1 python3 tests/release/installer_test.py
     PYTHONDONTWRITEBYTECODE=1 python3 tests/release/installer_download_test.py
 
-# Unix workspace evidence; patched transport suites run when their inputs change.
-ci-unix docs='false' transport='true':
+# Unix workspace checks include the shared transport recovery tests.
+ci-unix docs='false':
     case {{ quote(docs) }} in true|false) ;; *) echo 'docs must be true or false' >&2; exit 64;; esac
     cargo +1.98.0 clippy --workspace --all-targets --all-features -- -D warnings
     cargo +1.98.0 test --workspace --all-features
     "${CARGO_TARGET_DIR:-target}/debug/voytty" --help
     "${CARGO_TARGET_DIR:-target}/debug/voytty" --version
-    case {{ quote(transport) }} in true) just ci-noq; just ci-iroh ;; false) ;; *) exit 64 ;; esac
     if [ {{ quote(docs) }} = true ]; then cargo +1.98.0 doc --workspace --no-deps; fi
 
 # Validate the canonical project license metadata. Mobile bundles live in voytty-app.
@@ -85,19 +83,9 @@ licensing-sync:
 licensing-check:
     python3 tools/licensing.py check
 
-# Keep the patched transport's upstream suite and offline-path regression in CI.
-ci-noq:
-    cargo +1.98.0 test --locked --manifest-path vendor/noq-proto/Cargo.toml --target-dir target/noq-tests --lib
-
-# Standalone comparison suite for the retired fork. Product tests use crates.io Iroh.
-ci-iroh:
-    cargo +1.98.0 test --locked --manifest-path vendor/iroh/Cargo.toml --target-dir target/iroh-tests --no-default-features --features tls-ring,unstable-custom-transports --lib
-
 # Audit each independently resolved lockfile.
 ci-dependencies:
     cargo +1.98.0 deny check
-    cargo +1.98.0 deny --manifest-path vendor/iroh/Cargo.toml --config deny.toml check
-    cargo +1.98.0 deny --manifest-path vendor/noq-proto/Cargo.toml --config deny.toml check
     cargo +1.98.0 deny --manifest-path tests/relay/handshake-probe/Cargo.toml --config tests/relay/handshake-probe/deny.toml check
 
 # Docker-free relay contracts: probe Clippy, shell syntax, and pinned upstream artifacts.
@@ -126,8 +114,8 @@ release version pr:
     sh tools/release/operator.sh finish {{ quote(version) }} {{ quote(pr) }}
 
 # Native Windows x64/ARM64 workspace and transport evidence.
-ci-windows transport='true':
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/ci/check-windows.ps1 -Transport {{ quote(transport) }}
+ci-windows:
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/ci/check-windows.ps1
 
 # HTTPS trust lifecycle on disposable GitHub-hosted Windows VMs only.
 windows-installer-fixture:

@@ -148,10 +148,10 @@ glibc/macOS packaging floors.
 | Release tools, installers, native build inputs | Rust and five native packaging/floor checks |
 | Cargo/toolchain, vendor, CI, unknown inputs or unavailable diff history | All owners |
 
-The product uses crates.io Iroh and NOQ. The standalone Iroh and NOQ
-comparison suites run for broad dependency/vendor changes and explicit full
-validation. See [connection recovery](iroh-recovery.md). They are not repeated for unrelated workspace edits. All assertions
-and existing suites remain enabled whenever their owner is selected. Native jobs
+The product uses crates.io Iroh and NOQ. The policy suite checks the sources
+and checksums in the workspace lockfile. Unix and Windows workspace tests
+exercise [connection recovery](iroh-recovery.md) with those dependencies.
+All suites remain enabled whenever their owner is selected. Native jobs
 also smoke-test the debug CLI with the state-free `--help` and `--version` flags;
 the release-mode CLI smoke remains part of native packaging checks.
 
@@ -185,7 +185,7 @@ failed runs are never automatically retried. When publication is requested,
 exact full run or starts one before tagging; see [release operations](releasing.md).
 
 Full validation covers three Unix hosts, native Windows x86-64/ARM64, Android/iOS shared compilation,
-patched transport suites, dependency policy, Relay runtime, native packaging
+transport recovery, dependency policy, Relay runtime, native packaging
 floors, CLI smoke and unsigned installer/manifest verification. macOS Intel remains paused. Cross-platform runtime evidence cannot be inferred from
 a local macOS pass.
 
@@ -205,7 +205,7 @@ builds and exclusion of product binaries remain unchanged. Do not weaken tests
 or introduce automatic retries to obtain a green run.
 
 Local/hosted owners remain shared `justfile` recipes: `ci-policy`,
-`ci-dependencies`, `ci-unix <docs> <transport>`, `ci-windows <transport>`, `ci-relay`, and
+`ci-dependencies`, `ci-unix <docs>`, `ci-windows`, `ci-relay`, and
 `mobile-core-check <android|ios>`. `just check` composes the complete current-host
 profiles; it is useful before broad infrastructure work, not mandatory after each
 ordinary change. The installer, signing, final native installer proofs and
@@ -253,8 +253,8 @@ Clang (ring's ARM64 Windows C backend). The native runners are `windows-2025`
 for ARM64 evidence. Windows targets statically link the CRT.
 
 `just ci-windows` owns script syntax, installer native-architecture preflight and
-runtime type resolution in Windows PowerShell 5.1, workspace Clippy/tests, CLI
-smoke, and the selected patched transport tests. `just windows-build` owns native PE architecture
+runtime type resolution in Windows PowerShell 5.1, workspace Clippy/tests and CLI
+smoke checks. `just windows-build` owns native PE architecture
 and embedded source identity checks; it requires `RELEASE_TARGET`,
 `VOYTTY_SOURCE_COMMIT`, and `SOURCE_DATE_EPOCH`. Both CI matrices use these recipes.
 Existing Unix PTY/signal fixtures stay on Unix; Windows adds private ACL/pipe,

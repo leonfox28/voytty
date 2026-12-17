@@ -50,9 +50,12 @@
 
 ## 复现要点
 
+旧补丁源码和独立测试已移出当前工作区。使用 [实验基线 b2dfa20](https://github.com/leonfox28/voytty/tree/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0) 复现以下步骤。
+在临时目录中执行，保留当前工作区的正式依赖。
+
 1. 从同一提交导出两个临时工作区。官方组仅移除根清单中 `noq-proto` 的路径替换，
    执行 `cargo +1.98.0 update --workspace --offline`。核对两份锁文件只有
-   `noq-proto` 的来源和校验值不同。官方包 SHA-256 见[补丁说明](../../vendor/noq-proto/VOYTTY.md)。
+   `noq-proto` 的来源和校验值不同。官方包 SHA-256 见[补丁说明](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/VOYTTY.md)。
 2. 单独解包官方 crate，使用补丁目录的 `Cargo.toml` 和 `Cargo.lock`。
    清单只多出独立的 `[workspace]`。从补丁目录复制 `src/tests/` 下的
    `mod.rs`、`multipath.rs`、`stateless_reset.rs`、`retired_initials.rs`，

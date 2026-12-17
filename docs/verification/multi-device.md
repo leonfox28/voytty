@@ -875,7 +875,7 @@ v18 结束预检另有 **B→A UDP 超时**，其他五个方向通过，单列�
 | 路由与大快照 | 首个有效的目标路由立即可用；有界、可协商的 zlib 快照编码减少传输量 |
 | QUIC 空闲检测 | 整连接限制发送侧空闲续期；已放弃路径不继续拉长存活连接的空闲检测 |
 
-NOQ 补丁固定在 [vendor/noq-proto](../../vendor/noq-proto/VOYTTY.md)，保留上游来源和许可证。
+NOQ 补丁固定在 [vendor/noq-proto](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/VOYTTY.md)，保留上游来源和许可证。
 连接关闭、密钥丢弃和路径清理规则未因空闲修正一并缩短；完整 NOQ 回归为 **429 通过**。
 GSO 关闭是兼容性取舍，本轮没有最大吞吐结论。
 

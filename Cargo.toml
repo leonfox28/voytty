@@ -11,7 +11,7 @@ members = [
     "tools/release",
 ]
 resolver = "3"
-exclude = ["vendor/noq-proto", "vendor/iroh", "vendor/portable-pty"]
+exclude = ["vendor/portable-pty"]
 
 [patch.crates-io]
 # Hosted ConPTY sessions do not inherit the frontend's cursor or initialization.

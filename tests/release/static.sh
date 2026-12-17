@@ -339,7 +339,6 @@ done
     || fail "workspace version must have one canonical recipe owner"
 policy_recipe=$(sed -n '/^ci-policy:/,/^$/p' "$justfile")
 for policy_owner in 'cargo +1.98.0 fmt --all -- --check' \
-    'cargo +1.98.0 fmt --manifest-path vendor/iroh/Cargo.toml -- --check' \
     'cargo +1.98.0 fmt --manifest-path tests/relay/handshake-probe/Cargo.toml -- --check' \
     'sh tests/secret-scan.sh' 'sh tests/secret-scan-fixture.sh'; do
     [ "$(grep -Fc "$policy_owner" "$justfile")" -eq 1 ] \

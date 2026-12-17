@@ -65,7 +65,7 @@ H3 的通知回归测试另见 `79505b1`。测试逐字节送入被打断的通�
 | M4、L1 | 文件接收前按申报大小预留配额。每会话最多 200 MB、64 个文件、4 个同时上传，全账户为 1 GB、256 个文件、16 个同时上传。文件自最后修改起保留 24 小时。守护进程启动、每小时和接收新上传时清理过期文件。已发布文件被用户移动后会释放相应配额。Unix 旧目录在维护时按已知文件名清理。暂存句柄在重命名和删除前关闭。[上传说明](../wiki/remote-cli.md) |
 | M24 | Windows 安装引导拒绝空响应与非法版本。安装器在目标目录下用独占创建和私有 ACL 暂存，检查目录权限及重解析点，并保留系统 TLS 策略。Windows CI 增加真实引导脚本的本地 HTTPS 成功与拒绝用例。macOS PowerShell 实测通过脚本解析、Win32 互操作代码编译与非法版本检查。[安装夹具](../tests/release/installer-windows.ps1) |
 | M25 | Relay 和探针均固定到 Iroh 1.3.0。两个架构的镜像均已构建并执行。容器只读、移除 Linux capabilities，限制内存、进程数和单客户端接收速率。本机容器已通过 HTTP 健康检查和真实 Iroh 认证握手。部署改为用已校验制品在本地构建版本化镜像。[部署说明](relay.md) |
-| M26 | CI 运行 Iroh 完整库测试，含 3 项真实 TLS Relay 回归。本机 165 项通过，1 项沿用上游忽略标记。工作区、Relay 探针、vendor/iroh 和 vendor/noq-proto 的四份锁文件均通过依赖审计。上游测试依赖去掉不需要的 heapless 默认特性，移除已停止维护的 atomic-polyfill。保留的维护状态与许可证例外已记录原因。[传输补丁说明](../vendor/iroh/VOYTTY.md) · [依赖策略](../deny.toml) |
+| M26 | CI 运行 Iroh 完整库测试，含 3 项真实 TLS Relay 回归。本机 165 项通过，1 项沿用上游忽略标记。工作区、Relay 探针、vendor/iroh 和 vendor/noq-proto 的四份锁文件均通过依赖审计。上游测试依赖去掉不需要的 heapless 默认特性，移除已停止维护的 atomic-polyfill。保留的维护状态与许可证例外已记录原因。[传输补丁说明](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/VOYTTY.md) · [依赖策略](../deny.toml) |
 
 公开仓库在 macOS 上以 `616ef39` 通过 `just check-changes origin/main`。Cargo 报告工作区 866 项、noq-proto 441 项、Iroh 165 项通过，合计 1,472 项，另有 17 项按已有标记忽略。发布与安装夹具、Clippy、四份锁文件审计以及两个架构的 Relay 制品校验通过。
 
@@ -522,7 +522,7 @@ macOS 上，平台和终端模块的 Clippy 通过，模块测试 119 项通过�
 - **说明**：Relay 镜像与 `handshake-probe` 仍停留在 `iroh 1.0.3`（而工作区为 `iroh 1.3.0`，且 `vendor/iroh/VOYTTY.md:201` 明确依赖 `iroh-relay 1.3.0` 的连接降级/晋升语义）；`ci-relay` 仅对探针跑 `clippy` 而从未对容器执行真实握手；`compose.yaml` 引用可变 `:latest` 镜像、无 `read_only`/`cap_drop`/`no-new-privileges`/资源上限且 `relay.toml` 完全开放无 `[limits]`，而 `tests/relay/static.sh` 反而阻止加入加固配置。
 
 #### M26. `vendor/iroh` 9 项补丁在 CI 中既未跑上游单测也未跑 3 项真实 TLS Socket 回归，独立 vendor lockfile 绕过 `cargo-deny`
-- **位置**：[`justfile`](../justfile#L88-L98)、[`vendor/iroh/VOYTTY.md`](../vendor/iroh/VOYTTY.md#L118-L216)
+- **位置**：[`justfile`](../justfile#L88-L98)、[`vendor/iroh/VOYTTY.md`](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/VOYTTY.md#L118-L216)
 - **说明**：`just ci-iroh` 仅执行 `--lib voytty_`，漏掉了文档记录的 3 个不以 `voytty_` 命名的 TLS-relay 回归测试以及上游单测；`just ci-dependencies` 未检查 `vendor/noq-proto/Cargo.lock` 与 `vendor/iroh/Cargo.lock`。
 
 ---

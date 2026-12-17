@@ -46,7 +46,7 @@ class ClassificationTests(unittest.TestCase):
                 self.assertEqual(self.enabled(paths), expected)
 
     def test_unknown_inputs_and_dependency_changes_run_all_checks(self):
-        for path in ("Cargo.toml", "Cargo.lock", "vendor/iroh/README.md", "docs/input.json",
+        for path in ("Cargo.toml", "Cargo.lock", "vendor/portable-pty/Cargo.toml", "docs/input.json",
                      "wiki/install.sh", "wiki/input.json", "wiki-notes/guide.md",
                      ".github/workflows/ci.yml", "tools/ci/workflow-policy.py", "new-code.rs"):
             with self.subTest(path=path):
@@ -113,7 +113,7 @@ class ClassificationTests(unittest.TestCase):
              patch.object(policy.subprocess, "run") as run:
             policy.local_check("b" * 40)
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertIn(["just", "ci-unix", "false", "true"], commands)
+        self.assertIn(["just", "ci-unix", "false"], commands)
         self.assertIn(["just", "relay-static"], commands)
 
 

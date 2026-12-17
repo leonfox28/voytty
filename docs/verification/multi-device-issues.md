@@ -685,7 +685,7 @@ P13 / P14 的毫秒耗时是本地实验数据，不能作为公网性能结论�
 完全停止收包后每 20 秒探测新路径，旧逻辑可在 130 秒后仍保持连接，因为每条新路径的首次发送都重置整连接 idle。
 现在分开整连接和每路径的发送侧续期许可；只有收到并认证对端数据后，整连接才允许一次发送侧重置。
 协商期限、心跳与恢复期限不变。原 30 秒设置下的回归要求不迟于 40 秒关闭，完整库 428 项通过。
-代码与来源：[NOQ 补丁说明](../../vendor/noq-proto/VOYTTY.md)。
+代码与来源：[NOQ 补丁说明](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/VOYTTY.md)。
 证据 `checks/noq-idle-130s-before-2.log`、`checks/noq-idle-130s-after.log`。
 
 ### P17：已放弃的慢路径仍拉长存活连接的 idle
@@ -694,7 +694,7 @@ P13 / P14 的毫秒耗时是本地实验数据，不能作为公网性能结论�
 现在连接 idle 只计算未放弃路径，从原有效收发时点重算，放弃路径本身不重启时钟；
 关闭、密钥丢弃和路径清理仍计算所有保留路径。
 立即放弃／断网 20 秒后放弃均在 30 秒关闭；慢路径未放弃的对照仍为 127.6 秒。完整库 429/429 通过。
-代码：[NOQ 补丁说明](../../vendor/noq-proto/VOYTTY.md)；证据 `checks/noq-abandoned-idle-repro/`。
+代码：[NOQ 补丁说明](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/VOYTTY.md)；证据 `checks/noq-abandoned-idle-repro/`。
 两项库复现不能倒推每次现场失败的实际 RTT 或唯一原因。
 
 ### P18：配对可能已提交，却被外层期限／EOF 改报为普通失败
@@ -785,8 +785,8 @@ P20 / P21 的真实 `attachment-shutdown-regression-01` 为 39/40 通过；另 1
 迁移及回退同步地址，未启用的候选 CID 不提前生效。令牌比较使用现有常量时间实现。
 没有延长 idle、请求或恢复期限，也没有增加应用操作重发。
 
-代码：[NOQ 补丁说明](../../vendor/noq-proto/VOYTTY.md)、
-[stateless_reset.rs](../../vendor/noq-proto/src/tests/stateless_reset.rs)。
+代码：[NOQ 补丁说明](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/VOYTTY.md)、
+[stateless_reset.rs](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/src/tests/stateless_reset.rs)。
 相同七项回归在旧安装源码上 0/7，在修正后 7/7；完整库 436/436。
 覆盖两种端角色、初始路径已删除、轮换、迁移、错误来源／令牌、退役队列、已知 CID 前缀和重复事件。
 首轮完整库发现补丁在连接已 drained 后仍发令牌事件，已修正；原失败及 proptest 种子保留。
@@ -825,7 +825,7 @@ P20 / P21 的真实 `attachment-shutdown-regression-01` 为 39/40 通过；另 1
 完整重启时，旧客户端仍认为缓存连接存活，但新 Endpoint 无法返回可识别的重置。
 补齐“仅改 CID”对照后，原配置、仅稳定密钥、仅随机 CID 均首次查询超时，必须同时处理两处。
 
-固定 `iroh` 1.3.0 到 [vendor/iroh](../../vendor/iroh/VOYTTY.md)，增加显式启用的
+固定 `iroh` 1.3.0 到 [vendor/iroh](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/VOYTTY.md)，增加显式启用的
 `persistent_stateless_reset`；默认行为不变。启用后从秘密身份通过独立 BLAKE3 域派生稳定
 重置密钥，使用 16 字节随机 CID，身份轮换也轮换重置密钥。daemon 的两个基础设施配置和
 移动端配置均启用；前者由 daemon 锁和单 supervisor 持有 Endpoint，后者由 Application／
@@ -860,13 +860,13 @@ Iroh 原实现将 `is_closing()` 与 `is_closed()` 一同用于提前返回。�
 也可在第一个尚未完成时返回。最后一个 Endpoint 释放时，`abort()` 同样因 closing 状态
 提前返回，遗漏剩余 actor／运行时任务的取消。这是独立于网络耗时的确定缺陷。
 
-[socket.rs](../../vendor/iroh/src/socket.rs) 现在通过持有 actor 句柄的异步互斥锁串行化关闭。
+[socket.rs](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket.rs) 现在通过持有 actor 句柄的异步互斥锁串行化关闭。
 取消等待会释放锁并保留句柄，下一次调用继续已有关闭过程；actor 完成或被取消后须 join，
 最后一个所有者即使已开始关闭，也会取消剩余任务。公共关闭接口保持不变，补充了
-[取消／并发契约](../../vendor/iroh/src/endpoint.rs)；没有增加 daemon 的五秒期限、跳过
+[取消／并发契约](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/endpoint.rs)；没有增加 daemon 的五秒期限、跳过
 `wait_all_draining`、更改协议关闭计时器或把强制退出当正常完成。
 
-[永久回归](../../vendor/iroh/src/socket/close_tests.rs) 使用真实 QUIC／TLS 和纯内存传输，
+[永久回归](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/close_tests.rs) 使用真实 QUIC／TLS 和纯内存传输，
 不需要 Mac 接收入站网络连接。三项原始所有权检查修复前全部失败；最终六项通过，覆盖
 取消后重入、并发等待、最后所有者取消任务并释放其资源、actor 等待被取消时保留句柄、
 慢链路关闭码送达，以及无回应时继续如实报告原五秒超时。与原五项重启回归合计 11 项。
@@ -898,11 +898,11 @@ PTO。无网络的回归确认仅等待 200 ms 的包被误删；真实 Relay／
 将初始 RTT 设为 300 ms，以将重传稳定放在清理之前；生产 RTT、Relay 建连期限和
 请求期限均未修改。
 
-[Relay 发送端](../../vendor/iroh/src/socket/transports/relay.rs) 现在记录原始入队时间；
-[队列处理](../../vendor/iroh/src/socket/transports/relay/actor.rs) 只清理实际过期的包，
+[Relay 发送端](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay.rs) 现在记录原始入队时间；
+[队列处理](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay/actor.rs) 只清理实际过期的包，
 在退避结束、发送前再次检查年龄，保留顺序及批量发送。使用原有有界通道及一个前置暂存
 项，没有逐包任务或无界缓冲。三秒包寿命不变，不重放应用请求，不修改保存的 Relay 提示。
-新增[四项回归](../../vendor/iroh/src/socket/transports/relay/actor/cold_start_tests.rs)，覆盖
+新增[四项回归](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay/actor/cold_start_tests.rs)，覆盖
 跨清理时刻的新包、不同年龄包的顺序、退避后的过期检查，以及真实 TLS 首次请求。
 
 证据目录为 `checks/ordered-fixes/cold-start-fix/`，包括 `queue-before-02.log`、`tls-regression-before-01.log` 和
@@ -918,10 +918,10 @@ PTO。无网络的回归确认仅等待 200 ms 的包被误删；真实 Relay／
 TCP 转发 4.1 秒，保持生产默认 RTT 和五秒请求期限，旧代码 5.003 秒超时，修复后
 4.371 秒成功；新 Relay 拨号时刻从 1.007 秒提前到 109 ms。
 
-[远端 actor](../../vendor/iroh/src/socket/remote_map/remote_state.rs) 现在在签名发现尚未
+[远端 actor](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/remote_map/remote_state.rs) 现在在签名发现尚未
 结束、尚无选中路径时，短暂保留已发送的 QUIC v1 Initial 数据报；新地址到达后只向
 新增且非本机的路径扩展原有发送。重复来源、其他身份、已过期包和已选中路径均不会
-触发补发。[缓存](../../vendor/iroh/src/socket/remote_map/remote_state/initial_transmits.rs)
+触发补发。[缓存](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/remote_map/remote_state/initial_transmits.rs)
 最多 16 个 transmit／64 KiB、寿命三秒；发现结束或选中路径时清除，发送任务仍受原
 16 项并发上限约束。沿用同一连接、密文和包号，不新建应用请求，不重发不确定变更。
 旧路径的 QUIC 重传周期、Hello/Welcome 屏障、Relay 和产品期限不变。
@@ -988,12 +988,12 @@ TCP 转发 4.1 秒，保持生产默认 RTT 和五秒请求期限，旧代码 5.
 TCP 又可写时，已经到达的 QUIC 数据和 pong 可以一直得不到处理。线程调度让出
 不等于收发方向公平；下一次轮询仍会先选发送。
 
-[Relay actor](../../vendor/iroh/src/socket/transports/relay/actor.rs) 现在在原关闭、
+[Relay actor](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay/actor.rs) 现在在原关闭、
 优先控制消息及存活检查之后，轮流优先选择收发方向；一侧未就绪时另一侧继续。
 保留批次大小、FIFO、有界队列、发送背压时的接收、三秒过期和原计时器，没有增加
 任务或重放请求，也没有调整十五秒／五秒预算、六十秒恢复期限或终端同步状态机。
 
-三个[无 socket 回归](../../vendor/iroh/src/socket/transports/relay/actor/fairness_tests.rs)
+三个[无 socket 回归](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay/actor/fairness_tests.rs)
 驱动真实 actor 和类型化 Relay 消息：十批持续待发数据期间，接收数据必须推进、
 匹配健康检查的 pong 必须被处理，预先取消仍必须优先。修正前前两项失败、取消项
 通过；修正后全部通过。夹具还拒绝把接收改为绝对优先而饿死发送的替代方案。
@@ -1059,7 +1059,7 @@ A Direct 各 **10/10**；B Direct 首轮 9/10，唯一失败在注入断网前�
 主因：旧连接已关闭时，Iroh 自身的地址查询会合并全部服务结果，即使 DNS 先返回旧 Relay
 也在约 0.33 秒连上。真正的失败条件是**同一对端还有未关闭的旧连接**。
 
-Iroh 每个对端只有一个选中路径。[remote_state.rs](../../vendor/iroh/src/socket/remote_map/remote_state.rs)
+Iroh 每个对端只有一个选中路径。[remote_state.rs](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/remote_map/remote_state.rs)
 原先把 mixed 地址数据报（只承载新出站连接的握手）全部只发往该路径；有选中路径时还
 跳过地址查询和 P31 的 Initial 补发。主机被强杀或 VM 重启、没有 CONNECTION_CLOSE 送达时，
 旧连接要等 idle（Relay 路径 30 秒）才关闭并清空选中路径。若主机换了 Relay 或端口，
@@ -1095,7 +1095,7 @@ B←A Direct 12.639 秒）各有一次所需 Relay 的拨号：TCP 由本机透�
 0.09–2.1 秒完成。这与历史 `0042` 首次 TLS 失败后重拨 649 ms 即完成的形态一致，现在有了
 类型化的失败类别。上游 `main` 同样只做一次尝试。
 
-[Relay actor](../../vendor/iroh/src/socket/transports/relay/actor.rs) 现在在拨号 3 秒仍未连上时
+[Relay actor](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay/actor.rs) 现在在拨号 3 秒仍未连上时
 对同一 Relay 并发再发起一次；先成功者胜出并丢弃另一个，一个失败则等待另一个，3 秒前的错误
 照旧立即返回，慢但有进展的原尝试不会被取消。十秒拨号期限仍约束两次尝试，退避、数据报过期、
 QUIC 计时器和产品十五秒／五秒期限均未修改。落败但已完成认证的尝试会短暂以同一身份注册；
@@ -1503,9 +1503,9 @@ QUIC 对持久重置密钥、CID 不复用及重置 oracle 的约束见
 | --- | --- | --- |
 | D01 | `iroh` / `iroh-relay` 从 1.0.3 固定到 1.3.0，包含上游 Relay 发送队列拥塞时阻塞 remote actor 的修正 | 完成 Rust／Android 检查、60 ms 反向配对 10/10、独立网络门禁；`checks/iroh-1.3-*`。这是已实施升级，不能以相关上游缺陷断言全部现场超时同因；升级后真实 Relay 初连失败仍存在 |
 | D02 | Android DNS 继续使用接受 SocketAddr 的兼容 API，保留 IPv6 接口 scope，避免直接换到只接受 IpAddr 的新构造器 | [dns.rs](https://github.com/leonfox28/voytty/blob/02f19ddb1f25cf9fc4ad4837e5aa33522ef6cd6c/crates/android/src/dns.rs)；兼容性检查通过。这是迁移约束，没有把未发生的 scope 丢失记作现场故障 |
-| D03 | 将 NOQ 修正固定到 vendor，Cargo patch 和 Android Gradle 构建输入统一引用，保留来源／许可证，加入 `just ci-noq` | [VOYTTY.md](../../vendor/noq-proto/VOYTTY.md)、[justfile](../../justfile)；两项旧 idle 修正为 429 项通过；本轮加入 P25 重置修正后完整库 436 项通过 |
-| D04 | 将 Iroh 1.3.0 固定到 vendor，增加 P27 重启重置策略、P29 关闭所有权修正及 `just ci-iroh` | [VOYTTY.md](../../vendor/iroh/VOYTTY.md) 记录来源、身份单实例约束、取消契约和升级边界；五项重启与六项关闭回归通过，三个生产配置使用同一实现；当前 Linux 完整库 138 通过／1 忽略 |
-| D05 | 有限详细窗口内的 Relay 阶段和 QUIC 流进度；daemon 和 Android 使用白名单事件 | [transport_trace.rs](../../crates/diagnostics/src/transport_trace.rs)、[Iroh 适配](../../vendor/iroh/src/transport_trace.rs)、[流进度](../../crates/client/src/iroh_controller.rs)。匿名标签、密文数据报指纹、进程内单调时钟；不转发地址、身份、载荷或任意依赖消息。拨号／断开使用封闭错误类别。R03 追加每流最多 1 Hz 的有序字节／解码／部分帧计数，连接级 STREAM 计数不等于送达或 ACK；真实 QUIC 回归覆盖取消读、分片及 EOF 保持累计计数，嵌套字段拒绝内容注入。这是诊断能力，不计作 R02／R03 传输行为修复 |
+| D03 | 将 NOQ 修正固定到 vendor，Cargo patch 和 Android Gradle 构建输入统一引用，保留来源／许可证，加入 `just ci-noq` | [VOYTTY.md](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/VOYTTY.md)、[justfile](../../justfile)；两项旧 idle 修正为 429 项通过；本轮加入 P25 重置修正后完整库 436 项通过 |
+| D04 | 将 Iroh 1.3.0 固定到 vendor，增加 P27 重启重置策略、P29 关闭所有权修正及 `just ci-iroh` | [VOYTTY.md](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/VOYTTY.md) 记录来源、身份单实例约束、取消契约和升级边界；五项重启与六项关闭回归通过，三个生产配置使用同一实现；当前 Linux 完整库 138 通过／1 忽略 |
+| D05 | 有限详细窗口内的 Relay 阶段和 QUIC 流进度；daemon 和 Android 使用白名单事件 | [transport_trace.rs](../../crates/diagnostics/src/transport_trace.rs)、[Iroh 适配](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/transport_trace.rs)、[流进度](../../crates/client/src/iroh_controller.rs)。匿名标签、密文数据报指纹、进程内单调时钟；不转发地址、身份、载荷或任意依赖消息。拨号／断开使用封闭错误类别。R03 追加每流最多 1 Hz 的有序字节／解码／部分帧计数，连接级 STREAM 计数不等于送达或 ACK；真实 QUIC 回归覆盖取消读、分片及 EOF 保持累计计数，嵌套字段拒绝内容注入。这是诊断能力，不计作 R02／R03 传输行为修复 |
 | D06 | 用户授权首次远程请求总预算 15 秒，就绪后普通操作最多 5 秒；补齐 Android 取消及正常建连子阶段的期限传递 | [共享期限](../../crates/client/src/protocol.rs)、[Android 共享连接](../../crates/client/src/iroh_controller.rs)、[daemon 正常连接](../../crates/daemon/src/connection_broker.rs)。第一版五项回归保留；本轮另六项回归全通过，修正前四项失败，消除正常拨号十秒／出站认证五秒的提前截断。配对、入站准入和就绪操作上限保留。当前 804 项 Linux 测试通过，三端矩阵 45/52；容忍慢连接不等于已证明全部公网等待的原因 |
 
 ## 尚未解决或不能宣称解决的问题
@@ -2031,11 +2031,11 @@ P25 的七项 NOQ 回归、P26 的三项真实 TLS 失败复现均已修正，�
 
 ## 2026-10-10 R03 Relay 收发饥饿修复交接
 
-1. P34 修复 [Relay actor](../../vendor/iroh/src/socket/transports/relay/actor.rs) 的就绪方向
+1. P34 修复 [Relay actor](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay/actor.rs) 的就绪方向
    饥饿：外层 `biased select` 先选发送，内层又仅在写入阻塞时接收，持续可写会令
    已就绪数据和 pong 一直等待。现让收发方向轮流优先；关闭、优先／普通控制和
    存活检查仍在它们之前。没有额外队列、任务、探测、请求重放或期限修改。
-2. 三项[回归](../../vendor/iroh/src/socket/transports/relay/actor/fairness_tests.rs) 驱动
+2. 三项[回归](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/transports/relay/actor/fairness_tests.rs) 驱动
    真实 actor、类型化 Relay 消息和即时就绪 I/O。十批发送期间必须消费接收数据和
    匹配的健康检查 pong；接收持续就绪也必须允许发送，预先取消必须保持最高优先。
    修正前两项失败、一项取消边界通过；修正后三项通过。pong 检查在末批注入发送
@@ -2178,9 +2178,9 @@ P25 的七项 NOQ 回归、P26 的三项真实 TLS 失败复现均已修正，�
    历史证据目录，本轮不再分析旧运行，只做受控复现。
 2. 最初假设“DNS 旧 Relay 先返回、`fresh_relay_hints` 只取第一个结果”被对照否定为主因；
    受控复现定位到 P36：同一对端旧连接未关闭时，新连接握手被钉在旧选中路径上。
-3. 改动：[remote_state.rs](../../vendor/iroh/src/socket/remote_map/remote_state.rs)、
-   [discovery_tests.rs](../../vendor/iroh/src/socket/remote_map/remote_state/discovery_tests.rs)、
-   [vendor 说明](../../vendor/iroh/VOYTTY.md)、客户端
+3. 改动：[remote_state.rs](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/remote_map/remote_state.rs)、
+   [discovery_tests.rs](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/src/socket/remote_map/remote_state/discovery_tests.rs)、
+   [vendor 说明](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/iroh/VOYTTY.md)、客户端
    [iroh_controller.rs](../../crates/client/src/iroh_controller.rs) 的三项 `moved_host_` 回归。
    原 P31 测试“选中路径后停止补发”的断言与新规则冲突，已改为“另一连接的选中路径不终止补发、
    查询结束才停止”。期限、计时器和产品请求语义未改。

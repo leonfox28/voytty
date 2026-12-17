@@ -17,7 +17,7 @@
   ordinary push, run `just check-changes` against current `origin/main`; it includes
   uncommitted and untracked changes. `just check` remains a full local checkpoint.
 - Push-to-`main` (and optional PR) CI asynchronously selects affected owners:
-  Unix/Windows Rust, patched transport, shared mobile targets, Relay, and native
+  Unix/Windows Rust with transport recovery, shared mobile targets, Relay, and native
   packaging. Unknown inputs run all owners. Shared public changes must also be
   integrated and tested with the pinned private app. Report unavailable local
   platform checks accurately; hosted CI owns other OSes.

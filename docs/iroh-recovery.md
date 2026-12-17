@@ -1,9 +1,9 @@
 # Connection recovery with crates.io Iroh and NOQ
 
 Desktop and mobile resolve the same registry versions of Iroh, NOQ and
-noq-proto. The standalone [Iroh](../vendor/iroh/VOYTTY.md) and
-[NOQ](../vendor/noq-proto/VOYTTY.md) suites retain the old implementations
-for [comparison](verification/noq-1.7.0-comparison.md) during migration.
+noq-proto. The [comparison](verification/noq-1.7.0-comparison.md) records
+the last patched versions and how to reproduce the historical experiments
+from Git. The current workspace tests use the same libraries as the product.
 
 ## An established connection stops responding
 
@@ -71,7 +71,7 @@ interrupt service and require a fresh authenticated connection.
   and handler permit may it close that candidate. The next independent
   request reconnects. A silent terminal or upload retains its permit.
 
-## Verification and removal
+## Verification
 
 Run the workspace endpoint restart tests, client restart and route tests,
 broker and remote session tests, then run `just check-changes origin/main`
@@ -85,6 +85,5 @@ per operation and continued service on a healthy slow connection.
 Iroh handles direct upgrades automatically. The previous explicit trigger,
 persistent reset keys, internal relay scheduling and dial changes, shutdown
 changes and fork-specific diagnostic events are outside the application
-recovery logic. Validate those behaviors separately. Keep the comparison
-sources, lockfile checks and standalone tests until device and network
-acceptance is complete. Remove them together once the product passes.
+recovery logic. Validate those behaviors separately. Keep physical-device
+and network-switching results separate from simulator and desktop results.

@@ -34,7 +34,6 @@ jobs:
     outputs:
       plan: ${{ steps.scope.outputs.plan }}
       rust: ${{ steps.scope.outputs.rust }}
-      transport: ${{ steps.scope.outputs.transport }}
       mobile: ${{ steps.scope.outputs.mobile }}
       relay: ${{ steps.scope.outputs.relay }}
       native: ${{ steps.scope.outputs.native }}
@@ -123,7 +122,7 @@ jobs:
       - name: Verify the unattended Windows HTTPS fixture
         run: just windows-installer-fixture
       - name: Run native Windows checks
-        run: just ci-windows "${{ needs.changes.outputs.transport }}"
+        run: just ci-windows
 
   rust:
     needs: changes
@@ -179,36 +178,12 @@ jobs:
           key: ci-compiled-v3-rust-1.98.0-nodebug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ci-compiled-v3-rust-1.98.0-nodebug-${{ runner.os }}-${{ runner.arch }}-
-      - name: Restore noq test dependencies
-        if: needs.changes.outputs.transport == 'true'
-        id: compiled-noq
-        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
-        with:
-          path: |
-            target/noq-tests/debug/deps
-            target/noq-tests/debug/build
-            target/noq-tests/debug/.fingerprint
-          key: ci-compiled-noq-v1-rust-1.98.0-nodebug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/noq-proto/Cargo.lock', 'vendor/noq-proto/Cargo.toml') }}
-          restore-keys: |
-            ci-compiled-noq-v1-rust-1.98.0-nodebug-${{ runner.os }}-${{ runner.arch }}-
-      - name: Restore iroh test dependencies
-        if: needs.changes.outputs.transport == 'true'
-        id: compiled-iroh
-        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
-        with:
-          path: |
-            target/iroh-tests/debug/deps
-            target/iroh-tests/debug/build
-            target/iroh-tests/debug/.fingerprint
-          key: ci-compiled-iroh-v1-rust-1.98.0-nodebug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/iroh/Cargo.lock', 'vendor/iroh/Cargo.toml') }}
-          restore-keys: |
-            ci-compiled-iroh-v1-rust-1.98.0-nodebug-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-ci-tools
         with:
           profile: rust
       - name: Run selected Unix checks
         shell: bash
-        run: just ci-unix "${{ matrix.docs }}" "${{ needs.changes.outputs.transport }}"
+        run: just ci-unix "${{ matrix.docs }}"
       - name: Bound the main compiled dependency cache
         id: trim
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && steps.compiled.outputs.cache-hit != 'true'
@@ -222,38 +197,6 @@ jobs:
             target/debug/build
             target/debug/.fingerprint
           key: ${{ steps.compiled.outputs.cache-primary-key }}
-      - name: Bound the main noq test dependency cache
-        id: trim-noq
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.transport == 'true' && steps.compiled-noq.outputs.cache-hit != 'true'
-        env:
-          VOYTTY_CACHE_MANIFEST_PATH: vendor/noq-proto/Cargo.toml
-          VOYTTY_CACHE_TARGET_DIR: target/noq-tests
-        run: sh tools/ci/trim-rust-cache.sh
-      - name: Save main noq test dependencies
-        if: steps.trim-noq.outputs.cacheable == 'true'
-        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
-        with:
-          path: |
-            target/noq-tests/debug/deps
-            target/noq-tests/debug/build
-            target/noq-tests/debug/.fingerprint
-          key: ${{ steps.compiled-noq.outputs.cache-primary-key }}
-      - name: Bound the main iroh test dependency cache
-        id: trim-iroh
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.transport == 'true' && steps.compiled-iroh.outputs.cache-hit != 'true'
-        env:
-          VOYTTY_CACHE_MANIFEST_PATH: vendor/iroh/Cargo.toml
-          VOYTTY_CACHE_TARGET_DIR: target/iroh-tests
-        run: sh tools/ci/trim-rust-cache.sh
-      - name: Save main iroh test dependencies
-        if: steps.trim-iroh.outputs.cacheable == 'true'
-        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
-        with:
-          path: |
-            target/iroh-tests/debug/deps
-            target/iroh-tests/debug/build
-            target/iroh-tests/debug/.fingerprint
-          key: ${{ steps.compiled-iroh.outputs.cache-primary-key }}
       - name: Save main dependency downloads for this platform
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
         uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
@@ -264,7 +207,7 @@ jobs:
           key: ${{ steps.downloads.outputs.cache-primary-key }}
       - name: Explain reproduction on failure
         if: failure()
-        run: echo 'Reproduce on the matching Unix host with just ci-unix ${{ matrix.docs }} ${{ needs.changes.outputs.transport }}.' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'Reproduce on the matching Unix host with just ci-unix ${{ matrix.docs }}.' >> "$GITHUB_STEP_SUMMARY"
 
   # Build/floor-check candidates only for affected build inputs or full checks.
   # Only explicit full checks on reviewed main may upload source-identified bytes.
@@ -499,7 +442,7 @@ jobs:
       - uses: ./.github/actions/setup-ci-tools
         with:
           profile: dependencies
-      - name: Audit the workspace, transport and relay probe lockfiles
+      - name: Audit the workspace and relay probe lockfiles
         run: just ci-dependencies
       - name: Save reviewed main dependency downloads
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'

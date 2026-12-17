@@ -1010,7 +1010,7 @@ TCP/UDP 端口，双栈阻断相应入站包；回环、SSH 和 adb 管理流量
 `checks/noq-vendored-suite-01.log`。更早的 40 秒复现和首次诊断测试编译失败也保留。
 
 为保证 Linux 与 Android 使用同一补丁，源码固定在
-[`vendor/noq-proto`](../../vendor/noq-proto/VOYTTY.md)，保留上游许可证、版本与来源摘要；
+[`vendor/noq-proto`](https://github.com/leonfox28/voytty/blob/b2dfa20b7bb0a3f85cbe34565f1d5f6bc7ba10b0/vendor/noq-proto/VOYTTY.md)，保留上游许可证、版本与来源摘要；
 Cargo patch 选择该源码，Android Gradle 也将 vendor 源码纳入构建输入。
 除测试外仅修改连接状态机的两个文件。`--offline-scope egress` 可复现旧单向丢包条件，
 它独立记入 manifest，不能代替默认双向矩阵。最终流水线依次执行补丁冒烟、三次重复的

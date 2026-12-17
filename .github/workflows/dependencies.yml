@@ -31,5 +31,5 @@ jobs:
       - uses: ./.github/actions/setup-ci-tools
         with:
           profile: dependencies
-      - name: Audit the workspace, transport and relay probe lockfiles
+      - name: Audit the workspace and relay probe lockfiles
         run: just ci-dependencies

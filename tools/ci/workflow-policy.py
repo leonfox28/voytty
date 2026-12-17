@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 
-SCOPES = ("rust", "transport", "mobile", "relay", "native", "candidate")
+SCOPES = ("rust", "mobile", "relay", "native", "candidate")
 JOBS = {"rust": "rust", "windows": "rust", "mobile-core": "mobile", "relay": "relay",
         "candidates-macos": "native", "candidates-linux": "native", "candidates-windows": "native", "candidate": "candidate"}
 
@@ -99,8 +99,6 @@ def gate_errors(event: str, ref: str, needs: dict) -> list[str]:
             errors.append("manual validation must run the entire graph")
     elif event != "pull_request" or plan["candidate"]:
         errors.append("only explicit full checks on main may assemble candidates")
-    if plan["transport"] and not plan["rust"]:
-        errors.append("transport tests require the Rust job")
     for job, scope in JOBS.items():
         expected = "success" if plan[scope] else "skipped"
         if needs.get(job, {}).get("result") != expected:
@@ -119,8 +117,7 @@ def local_check(base: str) -> None:
     print("Local check plan: " + json.dumps(plan), flush=True)
     commands = [["sh", "tests/source-policy.sh"], ["just", "ci-policy"], ["just", "ci-dependencies"]]
     if plan["rust"]:
-        commands.append(["just", "ci-windows", str(plan["transport"]).lower()] if os.name == "nt" else
-                        ["just", "ci-unix", "false", str(plan["transport"]).lower()])
+        commands.append(["just", "ci-windows"] if os.name == "nt" else ["just", "ci-unix", "false"])
     if plan["relay"]:
         commands.append(["just", "relay-static"])
     for command in commands:

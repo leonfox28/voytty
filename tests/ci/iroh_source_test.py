@@ -1,4 +1,4 @@
-"""Keep the standalone Iroh and NOQ comparison suites out of the product build."""
+"""Require registry sources throughout the Iroh and NOQ dependency graph."""
 
 from pathlib import Path
 import tomllib
@@ -8,10 +8,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class TransportSourceTests(unittest.TestCase):
-    def test_workspace_uses_exact_registry_iroh(self):
+    def test_workspace_uses_registry_transport(self):
         manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
         lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
-        for name in ("iroh", "noq", "noq-proto"):
+        for name in ("iroh", "iroh-base", "iroh-relay", "noq", "noq-proto", "noq-udp"):
             with self.subTest(package=name):
                 self.assertNotIn(name, manifest.get("patch", {}).get("crates-io", {}))
                 packages = [p for p in lock["package"] if p["name"] == name]
