@@ -217,6 +217,43 @@ async fn echo(stream: &mut IrohSessionIo) {
 }
 
 #[tokio::test]
+async fn a_confirmed_transport_cannot_be_superseded_as_a_provisional_dial() {
+    let fixture = Fixture::new().await;
+    fixture.list().await.expect("confirmed connection");
+    let peer = fixture.controller.peer(fixture.remote, None).expect("peer");
+    let connection = peer
+        .normal
+        .lock()
+        .await
+        .as_ref()
+        .expect("normal")
+        .connection
+        .clone();
+    assert!(
+        !fixture
+            .controller
+            .take_provisional(fixture.remote, &connection, || panic!(
+                "cannot supersede an adopted transport"
+            ))
+    );
+    let mut live = fixture
+        .controller
+        .service_stream(
+            fixture.remote,
+            &peer,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .await
+        .expect("live stream");
+    assert_eq!(live.connection.stable_id(), connection.stable_id());
+    echo(&mut live).await;
+    drop(live);
+    assert_eq!(fixture.connections.load(Ordering::SeqCst), 1);
+    assert!(connection.close_reason().is_none());
+    fixture.close().await;
+}
+
+#[tokio::test]
 async fn relayed_attachment_upgrade_keeps_the_connection_and_active_stream() {
     let fixture = Fixture::new().await;
     fixture.list().await.expect("warm relay connection");

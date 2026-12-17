@@ -4,6 +4,32 @@ use super::*;
 use futures_util::FutureExt;
 
 impl ConnectionDemand {
+    #[cfg(any(unix, windows))]
+    pub(crate) fn prepare_replacement(
+        &self,
+        observer: &SelectedCandidateObserver,
+        until: Instant,
+    ) -> Option<ReplacementTransport> {
+        let endpoint = self.broker.bound_endpoint().ok()?;
+        let mut known = self.slot.demand.routes();
+        known.extend(observer.candidate.verified_relay.clone());
+        Some(self.dial_replacement(until)?.discover(
+            endpoint,
+            &observer.candidate.connection,
+            self.broker.inner.limits,
+            known,
+        ))
+    }
+
+    // Advisory only. Retirement must still acquire all permits atomically.
+    #[cfg(any(unix, windows))]
+    pub(crate) fn otherwise_idle(&self, observer: &SelectedCandidateObserver) -> bool {
+        let admission = &observer.candidate.admission;
+        let limits = self.broker.inner.limits;
+        admission.streams.available_permits() + 1 == limits.max_bi_streams_per_connection
+            && admission.handlers.available_permits() == limits.max_stream_handlers_per_connection
+    }
+
     /// Dials this demand's peer without Hello for the request that `until`
     /// bounds. Progress is left to the dial that adopts it.
     #[cfg(any(unix, windows))]
@@ -19,7 +45,13 @@ impl ConnectionDemand {
                     let _dial_permit = broker.dial_permit()?;
                     let endpoint = broker.bound_endpoint()?;
                     let routes = broker
-                        .dial_routes(&endpoint, slot.remote, &slot.demand.routes(), false, until)
+                        .dial_routes(
+                            &endpoint,
+                            slot.remote,
+                            &slot.demand.routes(),
+                            RouteRefresh::UseCached,
+                            until,
+                        )
                         .await?;
                     let mut last_error = None;
                     for route in routes {
@@ -281,18 +313,10 @@ impl PeerSlot {
         let Some(candidate) = state.candidates.get(&failed).cloned() else {
             return;
         };
-        let (Ok(streams), Ok(handlers)) = (
-            u32::try_from(limits.max_bi_streams_per_connection),
-            u32::try_from(limits.max_stream_handlers_per_connection),
-        ) else {
-            return;
-        };
         // Acquiring all permits makes the idle check atomic with admission in
-        // both directions. A busy terminal/upload keeps a connection that the
-        // peer still acknowledges.
-        let streams = Arc::clone(&candidate.admission.streams).try_acquire_many_owned(streams);
-        let handlers = Arc::clone(&candidate.admission.handlers).try_acquire_many_owned(handlers);
-        if (streams.is_err() || handlers.is_err()) && !silent {
+        // both directions. Only a fully silent connection can bypass this.
+        let idle = candidate.admission.reserve_idle(limits);
+        if idle.is_none() && !silent {
             return;
         }
         state.candidates.remove(failed);

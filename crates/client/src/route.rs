@@ -112,13 +112,19 @@ pub async fn refresh_relay_candidates(
         .await
 }
 
-pub(crate) enum RouteRefresh {
+/// How to find relay addresses for this dial.
+pub enum RouteRefresh {
+    /// Start with known routes immediately.
     UseCached,
+    /// Look for a route not already being tried by a parallel dial.
     Refresh,
+    /// A bounded lookup for this peer completed during the acknowledgement window.
+    Prefetched(Vec<RelayHint>),
 }
 
 impl RouteRefresh {
-    pub(crate) async fn candidates(
+    /// Resolves candidates with the same limits for the controller and desktop broker.
+    pub async fn candidates(
         self,
         limits: TransportLimits,
         endpoint: &Endpoint,
@@ -132,7 +138,14 @@ impl RouteRefresh {
         }
         let fresh = match self {
             Self::UseCached if !cache.is_empty() || !transient.is_empty() => Vec::new(),
-            _ => fresh_relay_hints(limits, endpoint, remote, deadline)
+            Self::Prefetched(hints) => hints,
+            Self::Refresh => {
+                let known: Vec<_> = cache.iter().chain(&transient).cloned().collect();
+                lookup_new_relays(limits, endpoint, remote, deadline, &known)
+                    .await
+                    .unwrap_or_default()
+            }
+            Self::UseCached => fresh_relay_hints(limits, endpoint, remote, deadline)
                 .await
                 .unwrap_or_default(),
         };
@@ -156,6 +169,19 @@ pub async fn fresh_relay_hints(
     remote: EndpointId,
     deadline: Instant,
 ) -> Result<Vec<RelayHint>, DaemonError> {
+    lookup_new_relays(limits, endpoint, remote, deadline, &[]).await
+}
+
+/// A fast provider may still advertise the old relay. Leave those addresses
+/// in the fallback set and keep polling for an alternative until the original
+/// budget expires. A slow provider never delays a useful new result.
+pub(crate) async fn lookup_new_relays(
+    limits: TransportLimits,
+    endpoint: &Endpoint,
+    remote: EndpointId,
+    deadline: Instant,
+    known: &[RelayHint],
+) -> Result<Vec<RelayHint>, DaemonError> {
     let services = endpoint.address_lookup().map_err(|_| {
         DaemonError::new(
             DomainErrorKind::TransportUnavailable,
@@ -173,7 +199,11 @@ pub async fn fresh_relay_hints(
     // validated relays without waiting for a slow provider to finish. The
     // original deadline still bounds discovery when no usable result arrives.
     let mut hints = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut seen: BTreeSet<_> = known
+        .iter()
+        .filter_map(|hint| hint.as_str().parse::<RelayUrl>().ok())
+        .map(|url| url.to_string())
+        .collect();
     let resolved = tokio::time::timeout(budget, async {
         let mut stream = Box::pin(services.resolve(remote));
         while let Some(result) = stream.next().await {
@@ -376,6 +406,63 @@ mod tests {
             .bind()
             .await
             .expect("isolated lookup endpoint")
+    }
+
+    #[tokio::test]
+    async fn recovery_skips_fast_known_routes_and_keeps_them_as_fallbacks() {
+        #[derive(Debug)]
+        struct Ordered;
+        impl AddressLookup for Ordered {
+            fn resolve(
+                &self,
+                remote: EndpointId,
+            ) -> Option<BoxStream<'static, Result<Item, Error>>> {
+                let other = iroh::SecretKey::generate().public();
+                let items = [
+                    (remote, "https://cache.example/"),
+                    (remote, "https://ticket.example/"),
+                    (other, "https://unrelated.example/"),
+                    (remote, "https://new.example/"),
+                ];
+                Some(
+                    stream::iter(items)
+                        .map(|(id, url)| {
+                            Ok(Item::new(
+                                EndpointAddr::new(id)
+                                    .with_relay_url(url.parse().expect("relay"))
+                                    .into(),
+                                "ordered",
+                                None,
+                            ))
+                        })
+                        .chain(stream::pending())
+                        .boxed(),
+                )
+            }
+        }
+        let endpoint = lookup_fixture(Ordered).await;
+        let remote = iroh::SecretKey::generate().public();
+        let candidates = refresh_relay_candidates(
+            TransportLimits::default(),
+            &endpoint,
+            remote,
+            vec![relay("https://cache.example")],
+            vec![relay("https://ticket.example/")],
+            Instant::now() + Duration::from_secs(1),
+        )
+        .await
+        .expect("another route");
+        endpoint.close().await;
+        assert_eq!(
+            route_sources(&candidates),
+            [
+                RouteSource::FreshLookup,
+                RouteSource::VerifiedCache,
+                RouteSource::TransientTicket,
+            ]
+        );
+        assert_eq!(candidates[0].relay_hint(), &relay("https://new.example/"));
+        assert!(candidates.iter().all(|c| c.endpoint_addr().id == remote));
     }
 
     #[tokio::test]

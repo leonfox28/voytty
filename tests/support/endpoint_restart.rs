@@ -9,11 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use iroh::test_utils::{reset_transport::ResetTransport, test_transport::TestNetwork};
+#[path = "reset_transport.rs"]
+mod reset_transport;
+use iroh::test_utils::test_transport::TestNetwork;
 use iroh::{
     Endpoint, SecretKey,
     endpoint::{Builder, Connection},
 };
+use reset_transport::ResetTransport;
 use voytty_client::{
     handshake::{read_one_frame, write_handshake_message},
     iroh_controller::{IrohController, VOYTTY_ALPN},
@@ -138,7 +141,7 @@ pub async fn first_query_recovers(make_builder: impl Fn(SecretKey) -> Builder) {
             .create_transport(host_key.public())
             .expect("host transport"),
     ));
-    // Keep the production reset/QUIC/identity settings. Replace only external
+    // Keep the production QUIC/identity settings. Replace only external
     // delivery and discovery; the inert route below cannot send network traffic.
     let builder = |key| {
         make_builder(key)

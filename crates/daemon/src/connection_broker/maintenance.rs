@@ -2,6 +2,81 @@
 
 use super::*;
 
+// Stock Iroh can retain a previous incarnation's preferred direct address
+// after the new connection already has a working relay and a different IP.
+// Only this specific handover needs an idle check. Let the next independent
+// request reconnect rather than replaying a stream or dialing a peer at rest.
+pub(super) struct Handover {
+    check_at: tokio::time::Instant,
+    activity: (u64, u64),
+}
+
+pub(super) async fn wait_for_idle_check(check: &Option<Handover>) {
+    match check {
+        Some(check) => tokio::time::sleep_until(check.check_at).await,
+        None => std::future::pending().await,
+    }
+}
+
+impl Handover {
+    pub(super) fn new(connection: &Connection) -> Self {
+        let stats = connection.stats();
+        Self {
+            check_at: tokio::time::Instant::now() + Duration::from_secs(5),
+            activity: (stats.frame_tx.stream, stats.frame_rx.stream),
+        }
+    }
+
+    pub(super) fn after_grace(
+        self,
+        slot: &PeerSlot,
+        candidate: &Candidate,
+        limits: TransportLimits,
+    ) -> Option<Self> {
+        let paths = candidate.connection.paths();
+        if paths.iter().any(|p| p.is_selected())
+            || !paths.iter().any(|p| p.is_ip())
+            || !paths.iter().any(|p| p.is_relay())
+        {
+            return None;
+        }
+        let next = Self::new(&candidate.connection);
+        if self.activity != next.activity || slot.demand.count() != 0 {
+            return Some(next);
+        }
+        let Ok(state) = slot.state.try_lock() else {
+            return Some(next);
+        };
+        if state.candidates.primary() != Some(candidate.key) {
+            return None;
+        }
+        // Hold both admission pools through close. Even a completely silent
+        // attachment or upload must survive as long as it owns a stream.
+        let Some(_idle) = candidate.admission.reserve_idle(limits) else {
+            return Some(next);
+        };
+        candidate.cancel(ConnectionCloseReason::EndpointReset);
+        None
+    }
+}
+
+impl CandidateAdmission {
+    pub(super) fn reserve_idle(
+        &self,
+        limits: TransportLimits,
+    ) -> Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)> {
+        let streams = u32::try_from(limits.max_bi_streams_per_connection).ok()?;
+        let handlers = u32::try_from(limits.max_stream_handlers_per_connection).ok()?;
+        Some((
+            self.streams.clone().try_acquire_many_owned(streams).ok()?,
+            self.handlers
+                .clone()
+                .try_acquire_many_owned(handlers)
+                .ok()?,
+        ))
+    }
+}
+
 const OBSERVATION_WINDOW: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -143,6 +218,33 @@ impl BrokerInner {
 mod tests {
     use super::super::tests::{device, relay};
     use super::*;
+
+    #[test]
+    fn idle_handover_needs_exclusive_admission_in_both_directions() {
+        let limits = TransportLimits::default();
+        let admission = CandidateAdmission::new(limits);
+        let outbound = admission.streams.try_acquire().expect("quiet attachment");
+        assert!(admission.reserve_idle(limits).is_none());
+        drop(outbound);
+        let inbound = admission
+            .handlers
+            .try_acquire()
+            .expect("quiet inbound handler");
+        assert!(admission.reserve_idle(limits).is_none());
+        drop(inbound);
+        let idle = admission.reserve_idle(limits).expect("now idle");
+        assert!(admission.streams.try_acquire().is_err());
+        assert!(admission.handlers.try_acquire().is_err());
+        drop(idle);
+        assert_eq!(
+            admission.streams.available_permits(),
+            limits.max_bi_streams_per_connection
+        );
+        assert_eq!(
+            admission.handlers.available_permits(),
+            limits.max_stream_handlers_per_connection
+        );
+    }
 
     #[tokio::test]
     async fn idle_peers_are_reclaimed_after_the_last_owner_and_incarnation_fence() {

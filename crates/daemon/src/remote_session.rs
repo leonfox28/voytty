@@ -186,7 +186,7 @@ use voytty_client::remote_unary::{
 };
 use voytty_client::remote_unary::{
     RemoteAttemptError, RemoteUnaryClient, RemoteUnaryDemand, RemoteUnaryTransport,
-    RequestAcknowledgement, RequestContract, read_acknowledged_response,
+    RequestAcknowledgement, RequestContract, RetryPlan, read_acknowledged_response,
 };
 pub(crate) use voytty_client::remote_unary::{
     SessionUnaryResponseStatus, validate_session_unary_response,
@@ -238,7 +238,7 @@ impl RemoteUnaryDemand for BrokerRemoteUnaryDemand {
         &'a mut self,
         request: &'a [u8],
         deadline: Instant,
-        retry_follows: bool,
+        retry: RetryPlan,
     ) -> BoxFuture<'a, Result<DecodedFrame, RemoteAttemptError>> {
         Box::pin(async move {
             let mut stream = self
@@ -247,9 +247,9 @@ impl RemoteUnaryDemand for BrokerRemoteUnaryDemand {
                 .await
                 .map_err(RemoteAttemptError::PreWrite)?;
             let candidate = stream.candidate();
-            let acknowledgement = retry_follows
-                .then(|| RequestAcknowledgement::before_write(stream.connection(), deadline));
-            let mut replacement = None;
+            let observer = stream.candidate_observer();
+            let mut acknowledgement =
+                RequestAcknowledgement::before_write(stream.connection(), deadline, retry);
             let result = async {
                 timeout_until(deadline, stream.send.write_all(request))
                     .await
@@ -267,10 +267,9 @@ impl RemoteUnaryDemand for BrokerRemoteUnaryDemand {
                 read_acknowledged_response(
                     &mut stream.recv,
                     deadline,
-                    acknowledgement.as_ref(),
-                    || {
-                        replacement = self.demand.dial_replacement(deadline);
-                    },
+                    acknowledgement.as_mut(),
+                    || self.demand.prepare_replacement(&observer, deadline),
+                    || self.demand.otherwise_idle(&observer),
                 )
                 .await
             }
@@ -283,6 +282,9 @@ impl RemoteUnaryDemand for BrokerRemoteUnaryDemand {
                 let silent = acknowledgement
                     .as_ref()
                     .is_some_and(RequestAcknowledgement::silent);
+                let replacement = acknowledgement
+                    .as_mut()
+                    .and_then(RequestAcknowledgement::take_replacement);
                 self.demand
                     .retire_failed_candidate(candidate, replacement, silent);
             }
@@ -430,7 +432,7 @@ mod tests {
             &'a mut self,
             request: &'a [u8],
             deadline: Instant,
-            retry_follows: bool,
+            retry: RetryPlan,
         ) -> BoxFuture<'a, Result<DecodedFrame, RemoteAttemptError>> {
             Box::pin(async move {
                 let outcome = {
@@ -439,7 +441,7 @@ mod tests {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     state.requests.push(request.to_vec());
-                    state.retry_follows.push(retry_follows);
+                    state.retry_follows.push(retry != RetryPlan::None);
                     state.outcomes.pop_front()
                 };
                 match outcome {
@@ -513,7 +515,7 @@ mod tests {
             &'a mut self,
             request: &'a [u8],
             deadline: Instant,
-            _retry_follows: bool,
+            _retry: RetryPlan,
         ) -> BoxFuture<'a, Result<DecodedFrame, RemoteAttemptError>> {
             Box::pin(async move {
                 let request_frame =

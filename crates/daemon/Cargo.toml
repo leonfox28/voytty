@@ -36,6 +36,9 @@ voytty-proto.workspace = true
 voytty-terminal.workspace = true
 
 [dev-dependencies]
+iroh-base.workspace = true
+n0-watcher.workspace = true
+noq-udp.workspace = true
 iroh = { workspace = true, features = ["test-utils", "unstable-custom-transports"] }
 anyhow.workspace = true
 futures-util.workspace = true

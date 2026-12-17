@@ -1,11 +1,16 @@
 //! Authenticated remote unary framing, correlation and exact-byte retry policy.
 use crate::progress::ProgressObserver;
+use crate::route::{RouteRefresh, lookup_new_relays, selected_relay};
 use crate::{
     error::ClientError as DaemonError,
     model::session_summary_from_wire,
     protocol::{malformed, protocol_error},
 };
-use futures_util::FutureExt;
+use futures_util::{FutureExt, StreamExt};
+use iroh::{
+    Endpoint,
+    endpoint::{Connection, PathEventStream},
+};
 use prost::Message;
 use std::{
     future::Future,
@@ -14,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::io::{AsyncRead, AsyncReadExt};
-use voytty_core::{DeviceId, DomainErrorKind, OperationLease};
+use voytty_core::{DeviceId, DomainErrorKind, OperationLease, RelayHint, TransportLimits};
 use voytty_proto::{DecodedFrame, FrameDecoder, WireKind, v2};
 use zeroize::Zeroize;
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -87,18 +92,26 @@ impl RemoteUnaryClient {
         timeout_until(deadline, demand.prepare(deadline)).await??;
         let deadline = deadline.min(Instant::now() + contract.operation_budget);
 
-        let retry_follows = contract.retry_class != RetryClass::StatefulControl;
-        let first =
-            exchange_and_validate(&mut *demand, request, deadline, contract, retry_follows).await;
+        let retry = match contract.retry_class {
+            RetryClass::Safe => RetryPlan::Query,
+            RetryClass::Mutation => RetryPlan::Mutation,
+            RetryClass::StatefulControl => RetryPlan::None,
+        };
+        let first = exchange_and_validate(&mut *demand, request, deadline, contract, retry).await;
         match first {
             Ok(response) => Ok(response),
             Err(RemoteAttemptError::PreWrite(error)) => Err(error),
             Err(RemoteAttemptError::PostWrite(first_error)) => match contract.retry_class {
                 RetryClass::StatefulControl => Err(first_error),
                 RetryClass::Safe | RetryClass::Mutation => {
-                    let second =
-                        exchange_and_validate(&mut *demand, request, deadline, contract, false)
-                            .await;
+                    let second = exchange_and_validate(
+                        &mut *demand,
+                        request,
+                        deadline,
+                        contract,
+                        RetryPlan::None,
+                    )
+                    .await;
                     match second {
                         Ok(response) => Ok(response),
                         Err(_) if contract.retry_class == RetryClass::Mutation => {
@@ -120,9 +133,9 @@ async fn exchange_and_validate(
     request: &[u8],
     deadline: Instant,
     contract: RequestContract,
-    retry_follows: bool,
+    retry: RetryPlan,
 ) -> Result<DecodedFrame, RemoteAttemptError> {
-    let response = demand.exchange(request, deadline, retry_follows).await?;
+    let response = demand.exchange(request, deadline, retry).await?;
     contract
         .validate_response(response)
         .map_err(RemoteAttemptError::PostWrite)
@@ -388,13 +401,13 @@ pub trait RemoteUnaryDemand: Send {
     }
 
     /// Exchanges one frame and classifies failure relative to the first write.
-    /// With `retry_follows`, a write the connection never acknowledges may end
+    /// When another attempt is allowed, a write the connection never acknowledges may end
     /// early (see [`RequestAcknowledgement`]) so the retry keeps some budget.
     fn exchange<'a>(
         &'a mut self,
         request: &'a [u8],
         deadline: Instant,
-        retry_follows: bool,
+        retry: RetryPlan,
     ) -> BoxFuture<'a, Result<DecodedFrame, RemoteAttemptError>>;
 }
 
@@ -467,6 +480,17 @@ where
     .map_err(RemoteAttemptError::PostWrite)?
 }
 
+/// Permission for a subsequent attempt, derived once from the validated frame.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetryPlan {
+    /// Stateful control or the final attempt. Wait for the original deadline.
+    None,
+    /// Read-only operation. May leave a silent, otherwise idle transport early.
+    Query,
+    /// A replayable mutation always gets the full acknowledgement window.
+    Mutation,
+}
+
 /// Whether the peer acknowledged anything on a request's connection.
 ///
 /// A live peer acknowledges the request packets within about one round trip,
@@ -479,6 +503,10 @@ pub struct RequestAcknowledgement {
     received: u64,
     suspect_at: Instant,
     decide_at: Instant,
+    early_at: Option<Instant>,
+    initial_bytes: u64,
+    idle_only: bool,
+    replacement: Option<ReplacementTransport>,
 }
 
 impl RequestAcknowledgement {
@@ -486,7 +514,14 @@ impl RequestAcknowledgement {
     /// The window covers one lost packet and its probe at the connection's
     /// largest path RTT, and leaves at least half the remaining budget.
     /// Halfway through it, a live peer would normally have acknowledged.
-    pub fn before_write(connection: &iroh::endpoint::Connection, deadline: Instant) -> Self {
+    pub fn before_write(
+        connection: &Connection,
+        deadline: Instant,
+        retry: RetryPlan,
+    ) -> Option<Self> {
+        if retry == RetryPlan::None {
+            return None;
+        }
         let now = Instant::now();
         let rtt = connection
             .paths()
@@ -497,24 +532,36 @@ impl RequestAcknowledgement {
         let window = (rtt * 4)
             .max(MIN_ACKNOWLEDGEMENT_WINDOW)
             .min(deadline.saturating_duration_since(now) / 2);
-        Self {
+        // Reserve three seconds for transport, Welcome and the query on a
+        // high-RTT link. Never shortcut a mutation or a busy connection.
+        let early = Duration::from_secs(2);
+        Some(Self {
             connection: connection.clone(),
             received: acknowledgements(connection),
+            initial_bytes: connection.stats().udp_rx.bytes,
+            early_at: (retry == RetryPlan::Query && early < window && window / 2 < early)
+                .then_some(now + early),
+            idle_only: false,
+            replacement: None,
             suspect_at: now + window / 2,
             decide_at: now + window,
-        }
+        })
     }
 
     fn acknowledged(&self) -> bool {
         acknowledgements(&self.connection) > self.received
     }
 
-    /// Whether the peer has acknowledged nothing on the whole connection since
-    /// the sample. After a failed request this means no stream on it, such as
-    /// a terminal attachment, can reach the peer either.
+    /// The shorter query window may never retire an active attachment. The
+    /// caller must acquire all admission permits atomically in that case.
     #[must_use]
     pub fn silent(&self) -> bool {
-        !self.acknowledged()
+        !self.idle_only && !self.acknowledged()
+    }
+
+    /// Transfers the prepared transport only when retiring the sampled connection.
+    pub fn take_replacement(&mut self) -> Option<ReplacementTransport> {
+        self.replacement.take()
     }
 }
 
@@ -533,8 +580,9 @@ fn acknowledgements(connection: &iroh::endpoint::Connection) -> u64 {
 pub async fn read_acknowledged_response<Reader>(
     reader: &mut Reader,
     deadline: Instant,
-    acknowledgement: Option<&RequestAcknowledgement>,
-    dial_replacement: impl FnOnce(),
+    acknowledgement: Option<&mut RequestAcknowledgement>,
+    dial_replacement: impl FnOnce() -> Option<ReplacementTransport>,
+    otherwise_idle: impl Fn() -> bool,
 ) -> Result<DecodedFrame, RemoteAttemptError>
 where
     Reader: AsyncRead + Unpin,
@@ -551,12 +599,32 @@ where
     if acknowledgement.acknowledged() {
         return read.await;
     }
-    dial_replacement();
-    tokio::select! {
-        result = &mut read => return result,
-        () = tokio::time::sleep_until(acknowledgement.decide_at.into()) => {}
+    acknowledgement.replacement = dial_replacement();
+    let mut early = acknowledgement.early_at;
+    loop {
+        let wake = early.unwrap_or(acknowledgement.decide_at);
+        tokio::select! {
+            biased;
+            result = &mut read => return result,
+            () = tokio::time::sleep_until(wake.into()) => {
+                if acknowledgement.acknowledged() {
+                    acknowledgement.replacement = None;
+                    return read.await;
+                }
+                if early.take().is_none() { break; }
+                if acknowledgement.replacement.as_ref().is_some_and(|r| !r.hints.is_empty())
+                    && acknowledgement.connection.stats().udp_rx.bytes == acknowledgement.initial_bytes
+                    && otherwise_idle()
+                {
+                    acknowledgement.idle_only = true;
+                    break;
+                }
+            }
+            () = poll_discovery(&mut acknowledgement.replacement) => {}
+        }
     }
     if acknowledgement.acknowledged() {
+        acknowledgement.replacement = None;
         read.await
     } else {
         Err(RemoteAttemptError::PostWrite(transport_unavailable(
@@ -565,11 +633,27 @@ where
     }
 }
 
+// Poll discovery in the request itself. Cancelling or receiving a response
+// drops the lookup. No independent task can outlive its peer or deadline.
+async fn poll_discovery(replacement: &mut Option<ReplacementTransport>) {
+    if let Some(replacement) = replacement
+        && let Some(lookup) = replacement.lookup.as_mut()
+    {
+        replacement.hints = lookup.await;
+        replacement.lookup = None;
+        return;
+    }
+    std::future::pending().await
+}
+
 /// A transport to the peer of a request that its kept connection has not yet
 /// acknowledged, dialed without Hello. Hello would make a live peer retire
 /// the kept connection, so only the dial after that connection is retired
 /// adopts this one. Dropping it closes whatever it established.
 pub struct ReplacementTransport {
+    lookup: Option<BoxFuture<'static, Vec<RelayHint>>>,
+    hints: Vec<RelayHint>,
+    closing: Option<PathEventStream>,
     dial: Option<tokio::task::JoinHandle<Result<iroh::endpoint::Connection, DaemonError>>>,
     until: Instant,
 }
@@ -583,7 +667,52 @@ impl ReplacementTransport {
     ) -> Self {
         Self {
             dial: Some(tokio::spawn(dial)),
+            lookup: None,
+            hints: Vec::new(),
+            closing: None,
             until,
+        }
+    }
+
+    /// Discover another route concurrently with the speculative handshake.
+    /// Stock Iroh can keep that handshake pinned to the old connection.
+    #[must_use]
+    pub fn discover(
+        mut self,
+        endpoint: Endpoint,
+        failed: &Connection,
+        limits: TransportLimits,
+        mut known: Vec<RelayHint>,
+    ) -> Self {
+        let remote = failed.remote_id();
+        known.extend(selected_relay(failed));
+        let deadline = self.until;
+        self.closing = Some(failed.path_events());
+        self.lookup = Some(Box::pin(async move {
+            lookup_new_relays(limits, &endpoint, remote, deadline, &known)
+                .await
+                .unwrap_or_default()
+        }));
+        self
+    }
+
+    /// Prepare the independent dial. The path event stream ends when Iroh's
+    /// peer actor has processed closure. Do not wait on it before racing a
+    /// replacement that may already be connected. Re-query after a missed
+    /// publication, retaining the verified cache as fallback.
+    pub fn fresh_routes(&mut self) -> impl Future<Output = RouteRefresh> + Send + use<> {
+        let closing = self.closing.take();
+        let hints = std::mem::take(&mut self.hints);
+        self.lookup = None;
+        async move {
+            if let Some(mut events) = closing {
+                while events.next().await.is_some() {}
+            }
+            if hints.is_empty() {
+                RouteRefresh::Refresh
+            } else {
+                RouteRefresh::Prefetched(hints)
+            }
         }
     }
 

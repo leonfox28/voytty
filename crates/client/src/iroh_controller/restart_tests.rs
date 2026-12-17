@@ -22,6 +22,7 @@ enum Return {
 /// Signed lookup whose advertised Relay follows the host, like Pkarr.
 #[derive(Debug)]
 struct MovableLookup {
+    delay: Duration,
     relay: Arc<StdMutex<iroh::RelayUrl>>,
     resolves: Arc<AtomicUsize>,
 }
@@ -47,8 +48,9 @@ impl iroh::address_lookup::AddressLookup for MovableLookup {
             "movable-route-fixture",
             None,
         );
+        let delay = self.delay;
         Some(Box::pin(futures_util::stream::once(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            tokio::time::sleep(delay).await;
             Ok(item)
         })))
     }
@@ -232,7 +234,6 @@ impl KillableHost {
             runtime.block_on(async move {
                 let mut builder = Endpoint::builder(presets::Minimal)
                     .secret_key(secret)
-                    .persistent_stateless_reset(true)
                     .ca_tls_config(CaTlsConfig::insecure_skip_verify())
                     .relay_mode(RelayMode::Custom(
                         iroh::RelayConfig::new(relay, None).into(),
@@ -284,12 +285,10 @@ struct Client {
 }
 
 impl Client {
-    /// The production controller profile also persists its stateless reset key.
     async fn new(relays: &[&iroh::RelayUrl], direct: bool) -> Self {
         let advertised = Arc::new(StdMutex::new(relays[0].clone()));
         let resolves = Arc::new(AtomicUsize::new(0));
         let mut client = Endpoint::builder(presets::Minimal)
-            .persistent_stateless_reset(true)
             .ca_tls_config(CaTlsConfig::insecure_skip_verify())
             .relay_mode(RelayMode::Custom(
                 relays
@@ -299,6 +298,7 @@ impl Client {
             ))
             .clear_ip_transports()
             .address_lookup(MovableLookup {
+                delay: Duration::from_millis(300),
                 relay: Arc::clone(&advertised),
                 resolves: Arc::clone(&resolves),
             });
@@ -479,8 +479,8 @@ async fn first_query_recovers_when_its_replacement_dial_saw_only_a_stale_route()
     )
     .await;
 
-    // The replacement starts only Iroh's lookup. Keep its stream open after
-    // it sees the old Relay, so the racing dial needs an independent lookup
+    // Keep the first lookup open after it sees the old relay. A new
+    // publication must still be visible to an independent lookup
     // to see the host's publication before the request deadline.
     client
         .controller
@@ -489,6 +489,18 @@ async fn first_query_recovers_when_its_replacement_dial_saw_only_a_stale_route()
         .address_lookup()
         .expect("lookup services")
         .add(crate::route::StalledLookup::default());
+    // Simulate a fast, stale second provider alongside the delayed publication.
+    client
+        .controller
+        .inner
+        .endpoint
+        .address_lookup()
+        .expect("lookup services")
+        .add(MovableLookup {
+            relay: Arc::new(StdMutex::new(old_relay.clone())),
+            resolves: Arc::new(AtomicUsize::new(0)),
+            delay: Duration::from_millis(20),
+        });
     let before = client.resolves.load(Ordering::SeqCst);
     let publish = async {
         let waited = Instant::now();
@@ -515,6 +527,16 @@ async fn first_query_recovers_when_its_replacement_dial_saw_only_a_stale_route()
         publish,
     );
     let (first, elapsed) = first;
+    assert_eq!(
+        new_host.served.queries.load(Ordering::SeqCst),
+        1,
+        "one query before reuse"
+    );
+    assert_eq!(
+        new_host.served.greeted.load(Ordering::SeqCst),
+        1,
+        "only the winner sends Hello"
+    );
     let next = client.list().await;
     let queries = new_host.served.queries.load(Ordering::SeqCst);
     eprintln!(

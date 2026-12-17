@@ -121,10 +121,15 @@ impl ConnectionBroker {
         // transport authentication and Hello/Welcome. Each demand still has
         // its own absolute request deadline and can stop waiting earlier.
         let deadline = Instant::now() + voytty_client::protocol::REMOTE_STARTUP_DEADLINE;
-        let replacement = slot.state.lock().await.replacement.take();
+        let mut replacement = slot.state.lock().await.replacement.take();
         let has_replacement = replacement.is_some();
+        let discovery = replacement.as_mut().map(ReplacementTransport::fresh_routes);
         let mut _fresh_permit = None;
         let fresh = async {
+            let refresh = match discovery {
+                Some(ready) => timeout_until(deadline, ready).await?,
+                None => RouteRefresh::UseCached,
+            };
             // Only a physical fresh dial needs another slot. At capacity the
             // already-admitted replacement can still connect and win the race.
             _fresh_permit = Some(if has_replacement {
@@ -140,13 +145,7 @@ impl ConnectionBroker {
             slot.report_progress(ConnectionStage::LookingUpAddress)
                 .await;
             let routes = self
-                .dial_routes(
-                    &endpoint,
-                    slot.remote,
-                    &transient_routes,
-                    has_replacement,
-                    deadline,
-                )
+                .dial_routes(&endpoint, slot.remote, &transient_routes, refresh, deadline)
                 .await?;
             let mut last_error = None;
             for route in routes {
@@ -229,22 +228,17 @@ impl ConnectionBroker {
         endpoint: &Endpoint,
         remote: DeviceId,
         transient: &[RelayHint],
-        refresh_routes: bool,
+        refresh: RouteRefresh,
         deadline: Instant,
     ) -> Result<Vec<DialRoute>, DaemonError> {
         if let Some(address) = mutex_lock(&self.inner.test_routes).get(&remote).cloned() {
             return Ok(vec![DialRoute { address }]);
         }
-        let resolver = &self.inner.resolver;
-        let candidates = if refresh_routes {
-            resolver
-                .refreshed_candidates(endpoint, remote, transient, deadline)
-                .await?
-        } else {
-            resolver
-                .candidates(endpoint, remote, transient, deadline)
-                .await?
-        };
+        let candidates = self
+            .inner
+            .resolver
+            .candidates(endpoint, remote, transient, refresh, deadline)
+            .await?;
         Ok(vec![DialRoute {
             address: combined_relay_address(endpoint_id_from_device(remote)?, &candidates)?,
         }])

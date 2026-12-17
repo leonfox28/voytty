@@ -202,9 +202,6 @@ impl InfrastructureProfile {
                     .build(),
             )
             .secret_key(secret_key)
-            // The daemon lock and single network supervisor own this identity;
-            // a replacement is bound only after the old Endpoint has closed.
-            .persistent_stateless_reset(true)
             .relay_mode(self.relay_mode())
             .addr_filter(AddrFilter::relay_only())
             .alpns(vec![VOYTTY_ALPN.to_vec(), VOYTTY_PAIR_ALPN.to_vec()])

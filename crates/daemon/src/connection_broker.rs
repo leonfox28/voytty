@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use voytty_client::progress::{ProgressEvent, ProgressHistory, ProgressObserver};
 use voytty_client::remote_unary::ReplacementTransport;
-use voytty_client::route::{combined_relay_address, selected_relay};
+use voytty_client::route::{RouteRefresh, combined_relay_address, selected_relay};
 use voytty_core::connection_progress::ConnectionStage;
 
 use futures_util::StreamExt;
@@ -449,6 +449,7 @@ struct Candidate {
     verified_relay: Option<RelayHint>,
     cancel: watch::Sender<bool>,
     actor_started: AtomicBool,
+    replaced_direct_peer: OnceLock<()>,
     primary: AtomicBool,
     admission: CandidateAdmission,
     metrics: Arc<BrokerMetrics>,
@@ -1320,7 +1321,13 @@ impl ConnectionBroker {
         let dial_routes = timeout_or_pair_shutdown(
             deadline,
             self.inner.pairing.subscribe(),
-            self.dial_routes(&endpoint, remote, &routes, false, deadline),
+            self.dial_routes(
+                &endpoint,
+                remote,
+                &routes,
+                RouteRefresh::UseCached,
+                deadline,
+            ),
         )
         .await??;
         let mut last_error = None;
@@ -1672,6 +1679,15 @@ impl ConnectionBroker {
                 .collect::<Vec<_>>()
         };
         for old in retired {
+            if candidate.side == CandidateSide::Inbound
+                && old
+                    .connection
+                    .paths()
+                    .iter()
+                    .any(|path| path.is_selected() && path.is_ip())
+            {
+                let _ = candidate.replaced_direct_peer.set(());
+            }
             old.set_primary(false, "peer_restarted");
             old.cancel(ConnectionCloseReason::EndpointReset);
         }
@@ -1801,6 +1817,10 @@ impl ConnectionBroker {
         }
         let mut path_events = candidate.connection.path_events();
         let mut handlers = JoinSet::new();
+        let mut handover = candidate
+            .replaced_direct_peer
+            .get()
+            .map(|()| maintenance::Handover::new(&candidate.connection));
         self.observe_current_path(&candidate);
 
         loop {
@@ -1864,6 +1884,11 @@ impl ConnectionBroker {
                             });
                         }
                         Err(_) => reject_stream(&mut send, &mut recv, b"stream overloaded"),
+                    }
+                }
+                () = maintenance::wait_for_idle_check(&handover) => {
+                    if let Some(check) = handover.take() {
+                        handover = check.after_grace(&slot, &candidate, self.inner.limits);
                     }
                 }
             }
@@ -2073,6 +2098,7 @@ impl Candidate {
             verified_relay,
             cancel,
             actor_started: AtomicBool::new(false),
+            replaced_direct_peer: OnceLock::new(),
             primary: AtomicBool::new(false),
             admission: CandidateAdmission::new(limits),
             metrics,

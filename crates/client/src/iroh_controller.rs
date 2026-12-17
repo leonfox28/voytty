@@ -15,7 +15,7 @@ use crate::{
     },
     remote_unary::{
         RemoteAttemptError, RemoteUnaryClient, RemoteUnaryDemand, RemoteUnaryTransport,
-        ReplacementTransport, RequestAcknowledgement, decode_session_service_error,
+        ReplacementTransport, RequestAcknowledgement, RetryPlan, decode_session_service_error,
         read_acknowledged_response, timeout_until,
     },
     route::{
@@ -86,7 +86,6 @@ pub fn endpoint_builder(secret: SecretKey, dns: iroh::dns::DnsResolver) -> iroh:
     let pkarr = production_pkarr_url();
     Endpoint::builder(presets::Minimal)
         .secret_key(secret)
-        .persistent_stateless_reset(true)
         .dns_resolver(dns)
         .relay_mode(RelayMode::Default)
         .address_lookup(PkarrPublisher::builder(pkarr.clone()))
@@ -119,6 +118,9 @@ struct Inner {
     identity: ConnectionIdentity,
     limits: TransportLimits,
     peers: StdMutex<BTreeMap<DeviceId, Arc<Peer>>>,
+    // Transport-only dials do not own a Session. Never keep an unused
+    // connection alive, or let an abandoned dial pin a subsequent handshake.
+    provisional: StdMutex<BTreeMap<DeviceId, iroh::endpoint::WeakConnectionHandle>>,
     pair_targets: StdMutex<BTreeSet<DeviceId>>,
     dials: Semaphore,
     pairs: Semaphore,
@@ -247,6 +249,7 @@ impl IrohController {
                 identity,
                 limits,
                 peers: StdMutex::new(BTreeMap::new()),
+                provisional: StdMutex::new(BTreeMap::new()),
                 pair_targets: StdMutex::new(BTreeSet::new()),
                 dials: Semaphore::new(limits.max_pending_dials),
                 pairs: Semaphore::new(limits.max_pairing_handshakes),
@@ -388,6 +391,87 @@ impl IrohController {
         peers.insert(remote, Arc::clone(&peer));
         Ok(peer)
     }
+
+    fn track_provisional(&self, remote: DeviceId, connection: &Connection) {
+        let mut pending = self
+            .inner
+            .provisional
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        pending.retain(|_, weak| weak.upgrade().is_some_and(|c| c.close_reason().is_none()));
+        if pending.len() < self.inner.limits.max_pending_dials {
+            pending.insert(remote, connection.weak_handle());
+        }
+    }
+
+    // The same lock arbitrates adoption for Hello and supersession. No
+    // operation on this map can close a transport once Hello has begun.
+    fn take_provisional(
+        &self,
+        remote: DeviceId,
+        connection: &Connection,
+        on_claim: impl FnOnce(),
+    ) -> bool {
+        let mut pending = self
+            .inner
+            .provisional
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending
+            .get(&remote)
+            .and_then(|c| c.upgrade())
+            .is_some_and(|c| c.stable_id() == connection.stable_id())
+        {
+            pending.remove(&remote);
+            on_claim();
+            return true;
+        }
+        false
+    }
+
+    /// A previous speculative TLS dial may have finished just before a peer
+    /// moved. Only supersede an unclaimed dial when a different relay is
+    /// available. A paired or otherwise adopted connection is never eligible.
+    async fn refresh_provisional(
+        &self,
+        remote: DeviceId,
+        deadline: Instant,
+    ) -> Result<RouteRefresh, ClientError> {
+        let prior = self
+            .inner
+            .provisional
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&remote)
+            .and_then(|c| c.upgrade());
+        let Some(prior) = prior.filter(|c| c.close_reason().is_none()) else {
+            return Ok(RouteRefresh::UseCached);
+        };
+        let Some(old) = selected_relay(&prior) else {
+            return Ok(RouteRefresh::UseCached);
+        };
+        let hints = crate::route::lookup_new_relays(
+            self.inner.limits,
+            &self.inner.endpoint,
+            prior.remote_id(),
+            deadline,
+            &[old],
+        )
+        .await
+        .unwrap_or_default();
+        if hints.is_empty() {
+            return Ok(RouteRefresh::UseCached);
+        }
+        let mut closing = prior.path_events();
+        if self.take_provisional(remote, &prior, || {
+            prior.close(VarInt::from_u32(0), b"unconfirmed route superseded");
+        }) {
+            use futures_util::StreamExt;
+            timeout_until(deadline, async { while closing.next().await.is_some() {} }).await?;
+        }
+        Ok(RouteRefresh::Prefetched(hints))
+    }
+
     async fn dial(
         &self,
         remote: DeviceId,
@@ -403,6 +487,12 @@ impl IrohController {
             .map_err(|_| attachment_cancelled())?;
         let endpoint_id = endpoint_id_from_device(remote)?;
         record_connection_stage(&operation, ConnectionStage::LookingUpAddress);
+        let route_refresh =
+            if alpn == VOYTTY_ALPN && matches!(route_refresh, RouteRefresh::UseCached) {
+                self.refresh_provisional(remote, deadline).await?
+            } else {
+                route_refresh
+            };
         let routes = route_refresh
             .candidates(
                 self.inner.limits,
@@ -436,6 +526,9 @@ impl IrohController {
         connection.set_max_concurrent_uni_streams(VarInt::from_u32(0));
         record_connection_stage(&operation, ConnectionStage::SecureConnectionReady);
         let relay = selected_relay(&connection);
+        if alpn == VOYTTY_ALPN {
+            self.track_provisional(remote, &connection);
+        }
         Ok((connection, relay))
     }
     async fn normal(
@@ -463,9 +556,16 @@ impl IrohController {
                     Ok(self.dial(remote, routes, Vec::new(), route_refresh, VOYTTY_ALPN, deadline).await?.0)
                 };
                 let connection = match replacement {
-                    Some(replacement) => replacement.race(dial(RouteRefresh::Refresh)).await?,
+                    Some(mut replacement) => {
+                        let routes = replacement.fresh_routes();
+                        replacement.race(async { dial(routes.await).await }).await?
+                    }
                     None => dial(RouteRefresh::UseCached).await?,
                 };
+                self.take_provisional(remote, &connection, || {});
+                if connection.close_reason().is_some() {
+                    return Err(unavailable("transport closed before Hello"));
+                }
                 let relay = selected_relay(&connection);
                 let mut guard = UnconfirmedConnection(Some(connection));
                 let connection = guard.0.as_ref().expect("connection guard is populated");
@@ -516,6 +616,7 @@ impl IrohController {
         &self,
         remote: DeviceId,
         peer: &Peer,
+        failed: &Connection,
         until: Instant,
     ) -> ReplacementTransport {
         let controller = self.clone();
@@ -524,6 +625,7 @@ impl IrohController {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        let known = routes.clone();
         ReplacementTransport::dial(until, async move {
             let (connection, _) = controller
                 .dial(
@@ -537,6 +639,12 @@ impl IrohController {
                 .await?;
             Ok(connection)
         })
+        .discover(
+            self.inner.endpoint.clone(),
+            failed,
+            self.inner.limits,
+            known,
+        )
     }
 
     /// Retires a failed request's cached connection if no other stream uses
@@ -802,27 +910,8 @@ impl AttachmentConnector for IrohController {
                     Instant::now() + crate::protocol::REMOTE_STARTUP_DEADLINE,
                 )
                 .await?;
-            if stream.connection.paths().iter().any(|path| {
-                path.is_selected() && matches!(path.remote_addr(), TransportAddr::Relay(_))
-            }) {
-                let queued = self
-                    .inner
-                    .endpoint
-                    .request_direct_path(stream.connection.remote_id());
-                voytty_diagnostics::record(
-                    voytty_diagnostics::Event::new(
-                        voytty_diagnostics::Kind::DirectPathUpgradeRequested,
-                    )
-                    .level(voytty_diagnostics::Level::Debug)
-                    .operation(&stream.diagnostic)
-                    .connection(stream.diagnostic.id())
-                    .stage(if queued {
-                        voytty_diagnostics::Stage::Accepted
-                    } else {
-                        voytty_diagnostics::Stage::Failed
-                    }),
-                );
-            }
+            // Iroh upgrades established relay paths in the background. An attachment
+            // must never redial or wait for hole punching on a healthy transport.
             Ok(AttachmentTransport::new(stream))
         })
     }
@@ -906,7 +995,7 @@ impl RemoteUnaryDemand for IrohDemand {
         &'a mut self,
         request: &'a [u8],
         deadline: Instant,
-        retry_follows: bool,
+        retry: RetryPlan,
     ) -> TransportFuture<'a, Result<DecodedFrame, RemoteAttemptError>> {
         Box::pin(async move {
             let mut stream = self
@@ -915,9 +1004,8 @@ impl RemoteUnaryDemand for IrohDemand {
                 .await
                 .map_err(RemoteAttemptError::PreWrite)?;
             let connection = stream.connection.stable_id();
-            let acknowledgement = retry_follows
-                .then(|| RequestAcknowledgement::before_write(&stream.connection, deadline));
-            let mut replacement = None;
+            let mut acknowledgement =
+                RequestAcknowledgement::before_write(&stream.connection, deadline, retry);
             let result = async {
                 timeout_until(deadline, stream.send.write_all(request))
                     .await
@@ -931,13 +1019,18 @@ impl RemoteUnaryDemand for IrohDemand {
                 read_acknowledged_response(
                     &mut stream.recv,
                     deadline,
-                    acknowledgement.as_ref(),
+                    acknowledgement.as_mut(),
                     || {
-                        replacement = Some(self.controller.dial_replacement(
+                        Some(self.controller.dial_replacement(
                             self.remote,
                             &self.peer,
+                            &stream.connection,
                             deadline,
-                        ));
+                        ))
+                    },
+                    || {
+                        self.peer.streams.available_permits() + 1
+                            == self.controller.inner.limits.max_bi_streams_per_connection
                     },
                 )
                 .await
@@ -951,6 +1044,9 @@ impl RemoteUnaryDemand for IrohDemand {
                 let silent = acknowledgement
                     .as_ref()
                     .is_some_and(RequestAcknowledgement::silent);
+                let replacement = acknowledgement
+                    .as_mut()
+                    .and_then(RequestAcknowledgement::take_replacement);
                 self.controller.retire_failed_connection(
                     &self.peer,
                     connection,

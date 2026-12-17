@@ -12,9 +12,7 @@ use crate::store::{KnownDevice, RouteCacheDiagnostic, StoreHandle};
 #[cfg(test)]
 use voytty_client::route::merge_relay_sources;
 pub use voytty_client::route::{RouteCandidate, RouteSource};
-use voytty_client::route::{
-    build_relay_candidates, refresh_relay_candidates, resolve_relay_candidates,
-};
+use voytty_client::route::{RouteRefresh, build_relay_candidates};
 pub(crate) use voytty_client::route::{device_from_endpoint_id, endpoint_id_from_device};
 
 /// Resolves ordered fresh/cache/ticket relay candidates for the broker.
@@ -49,46 +47,27 @@ impl RouteResolver {
         Ok(Self { store, limits })
     }
 
-    /// Uses cached or ticket relays immediately, with Iroh discovering routes
-    /// alongside the dial. Waits for bounded signed lookup when both are empty.
+    /// Resolves the broker's verified and transient routes with the shared
+    /// discovery policy for this dial.
     pub async fn candidates(
         &self,
         endpoint: &Endpoint,
         remote: DeviceId,
         transient_ticket_routes: &[RelayHint],
+        refresh: RouteRefresh,
         deadline: Instant,
     ) -> Result<Vec<RouteCandidate>, DaemonError> {
         let (endpoint_id, cache) = self.cached_routes(remote, deadline).await?;
-        resolve_relay_candidates(
-            self.limits,
-            endpoint,
-            endpoint_id,
-            cache,
-            transient_ticket_routes.to_vec(),
-            deadline,
-        )
-        .await
-    }
-
-    /// Tries an independent bounded signed lookup before cached and ticket
-    /// relays, allowing a racing dial to discover a newly published route.
-    pub async fn refreshed_candidates(
-        &self,
-        endpoint: &Endpoint,
-        remote: DeviceId,
-        transient_ticket_routes: &[RelayHint],
-        deadline: Instant,
-    ) -> Result<Vec<RouteCandidate>, DaemonError> {
-        let (endpoint_id, cache) = self.cached_routes(remote, deadline).await?;
-        refresh_relay_candidates(
-            self.limits,
-            endpoint,
-            endpoint_id,
-            cache,
-            transient_ticket_routes.to_vec(),
-            deadline,
-        )
-        .await
+        refresh
+            .candidates(
+                self.limits,
+                endpoint,
+                endpoint_id,
+                cache,
+                transient_ticket_routes.to_vec(),
+                deadline,
+            )
+            .await
     }
 
     async fn cached_routes(
