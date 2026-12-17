@@ -608,7 +608,8 @@ where
             result = &mut read => return result,
             () = tokio::time::sleep_until(wake.into()) => {
                 if acknowledgement.acknowledged() {
-                    acknowledgement.replacement = None;
+                    // A late ACK keeps this stream. Keep the already-started
+                    // transport owned until the response or its deadline.
                     return read.await;
                 }
                 if early.take().is_none() { break; }
@@ -624,7 +625,6 @@ where
         }
     }
     if acknowledgement.acknowledged() {
-        acknowledgement.replacement = None;
         read.await
     } else {
         Err(RemoteAttemptError::PostWrite(transport_unavailable(
